@@ -343,11 +343,11 @@
       <div class="header-left-group">
         <button id="btnKamera" class="icon-corner-btn btn-cam-start" onclick="toggleKamera()" title="Aktifkan / Matikan Kamera">📷</button>
         <select id="fpsSelect" class="fps-select-btn" onchange="onFpsChange()" title="Pilih FPS Kamera">
-          <option value="2">2F</option>
+          <option value="50">50F</option>
           <option value="5">5F</option>
-          <option value="10" selected>10F</option>
+          <option value="10">10F</option>
           <option value="15">15F</option>
-          <option value="20">20F</option>
+          <option value="20" selected>20F</option>
         </select>
       </div>
 
@@ -424,7 +424,7 @@
     const STORAGE_QUEUE_KEY = 'spx_pending_queue_backup_v1';
 
     const SYNC_INTERVAL_MS = 2500;
-    const MAX_RETRY_PER_ITEM = 50;
+    const MAX_RETRY_PER_ITEM = 1000;
     const FETCH_TIMEOUT_MS = 30000;
     const BATCH_SIZE = 25;
     const DEBOUNCE_SCAN_MS = 2000;
@@ -729,7 +729,7 @@
     async function onFpsChange() {
       const el = document.getElementById('fpsSelect');
       const nilaiBaru = Number(el.value);
-      if (![2, 5, 10, 15, 20].includes(nilaiBaru)) return;
+      if (![50, 5, 10, 15, 20].includes(nilaiBaru)) return;
       selectedFps = nilaiBaru;
 
       if (isScanning) {
