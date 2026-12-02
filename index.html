@@ -32,7 +32,8 @@
     }
 
     .container {
-      max-width: 480px;
+      width: 100%;
+      max-width: 100%;
       height: 100dvh;
       margin: 0 auto;
       padding: 4px 12px 10px 12px;
@@ -41,6 +42,10 @@
       display: flex;
       flex-direction: column;
       gap: 7px;
+    }
+
+    @media (min-width: 600px) {
+      .container { max-width: 480px; }
     }
 
     .header {
@@ -311,6 +316,20 @@
     .tag-ok { background: rgba(16, 185, 129, 0.2); color: #34d399; }
     .tag-dup { background: rgba(239, 68, 68, 0.2); color: #f87171; }
 
+    .history-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .history-del-btn {
+      background: transparent;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #f87171;
+      font-size: 13px;
+      line-height: 1;
+      padding: 2px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .history-del-btn:active { transform: scale(0.88); background: rgba(239, 68, 68, 0.22); }
+
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(0, 0, 0, 0.88);
       z-index: 999;
@@ -359,16 +378,10 @@
       <button id="btnSenter" class="icon-corner-btn btn-torch-off" onclick="toggleSenter()" disabled title="Nyalakan / Matikan Senter">🔦</button>
     </div>
 
-    <!-- 🔥 KARTU KURIR & PIL TANGGAL (Layout Sama Persis) 🔥 -->
     <div class="card" id="kurirCard">
       <div class="kurir-top-row">
-        <!-- Pil Tanggal: awalnya "PILIH TANGGAL PENGIRIMAN", berubah setelah dipilih -->
         <label for="tanggalKirim" class="kurir-scan-pill" id="tanggalKirimBtn" style="cursor: pointer;">PILIH TANGGAL PENGIRIMAN</label>
-        
-        <!-- Input Tanggal Tersembunyi (dipicu oleh label di atas) -->
         <input type="date" id="tanggalKirim" style="display: none;">
-
-        <!-- Pil Counter Kurir -->
         <span class="kurir-scan-pill" id="kurirCounterPill">KURIR: 0 RESI</span>
       </div>
 
@@ -484,6 +497,8 @@
       const item = document.createElement('div');
       item.className = 'history-item';
       item.id = itemId;
+      item.dataset.resi = resi;
+      item.dataset.kurir = kurir;
 
       const kiri = document.createElement('div');
 
@@ -503,13 +518,29 @@
       kiri.appendChild(elResi);
       kiri.appendChild(elMeta);
 
+      const kanan = document.createElement('div');
+      kanan.className = 'history-right';
+
       const tag = document.createElement('span');
       tag.className = 'tag-status tag-pending';
       tag.id = 'status-' + itemId;
       tag.textContent = 'MENGIRIM...';
 
+      const btnDel = document.createElement('button');
+      btnDel.className = 'history-del-btn';
+      btnDel.type = 'button';
+      btnDel.title = 'Hapus dari log & sheet';
+      btnDel.textContent = '🗑️';
+      btnDel.addEventListener('click', function (e) {
+        e.stopPropagation();
+        hapusItemRiwayat(itemId);
+      });
+
+      kanan.appendChild(tag);
+      kanan.appendChild(btnDel);
+
       item.appendChild(kiri);
-      item.appendChild(tag);
+      item.appendChild(kanan);
       return item;
     }
 
@@ -682,7 +713,6 @@
       }
     }
 
-    // 🔥 Helper: update teks pil tanggal
     function updateTampilanTanggal(dateString) {
       const btn = document.getElementById('tanggalKirimBtn');
       if (!btn) return;
@@ -729,11 +759,22 @@
         updateKurirCounterPill();
       }
 
-      // 🔥 Pasang listener untuk pil tanggal (tanpa set default)
       const tglInput = document.getElementById('tanggalKirim');
       if (tglInput) {
         tglInput.addEventListener('change', function() {
           updateTampilanTanggal(this.value);
+        });
+      }
+
+      const tglBtn = document.getElementById('tanggalKirimBtn');
+      if (tglBtn && tglInput) {
+        tglBtn.addEventListener('click', function(e) {
+          e.preventDefault();
+          if (typeof tglInput.showPicker === 'function') {
+            try { tglInput.showPicker(); return; } catch (err) {}
+          }
+          tglInput.focus();
+          tglInput.click();
         });
       }
 
@@ -776,9 +817,8 @@
     async function toggleKamera() {
       initAudio();
       const kurir = document.getElementById('kurirSelect').value;
-      const tanggal = document.getElementById('tanggalKirim').value; // 🔥 Ambil nilai tanggal
+      const tanggal = document.getElementById('tanggalKirim').value;
 
-      // 🔥 Validasi: WAJIB pilih Kurir DAN Tanggal
       if (!isScanning && (!kurir || !tanggal)) {
         suaraErrorKeras();
         if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
@@ -910,8 +950,6 @@
 
       const waktu = formatWaktuScanLokal(new Date());
       const itemId = 'item-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-      
-      // 🔥 Ambil nilai tanggal dari input tersembunyi
       const tglKirim = document.getElementById('tanggalKirim').value;
 
       uploadQueue.push({
@@ -1178,6 +1216,70 @@
 
       while (list.children.length > MAX_HISTORY_ITEMS) {
         list.removeChild(list.lastElementChild);
+      }
+    }
+
+    function hapusItemRiwayat(itemId) {
+      const cardEl = document.getElementById(itemId);
+      if (!cardEl) return;
+
+      const resi = cardEl.dataset.resi;
+      const kurir = cardEl.dataset.kurir;
+      const idx = uploadQueue.findIndex(i => i.id === itemId);
+      const isPending = idx !== -1;
+
+      if (isPending) {
+        // Hapus dari antrean lokal
+        const item = uploadQueue[idx];
+        uploadQueue.splice(idx, 1);
+        localCache.delete(item.kurir + '::' + item.resi);
+        simpanCadanganLokal();
+        updateQueueUI();
+        updateKurirCounterPill();
+        tampilkanStatus('error', '🗑️ Antrean DIBATALKAN. Resi bisa di-scan ulang.');
+      } else {
+        // Kirim request delete ke server
+        if (!resi || !kurir) {
+          tampilkanStatus('error', '❌ Data resi/kurir tidak ditemukan');
+          return;
+        }
+        tampilkanStatus('duplicate', '⏳ Menghapus resi dari server...');
+        fetch(WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'delete', resi: resi, kurir: kurir })
+        })
+        .then(res => res.json())
+        .then(res => {
+          if (res.status === 'success') {
+            suaraSuksesKeras();
+            if (navigator.vibrate) navigator.vibrate(90);
+            tampilkanStatus('success', '🗑️ ' + (res.message || 'Resi dihapus dari sheet'));
+            // Refresh counter
+            segarkanJumlahSheet();
+          } else {
+            suaraErrorKeras();
+            if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+            tampilkanStatus('error', '❌ Gagal hapus: ' + (res.message || 'Error'));
+          }
+        })
+        .catch(err => {
+          suaraErrorKeras();
+          if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+          tampilkanStatus('error', '❌ Error jaringan: ' + err.message);
+        });
+      }
+
+      // Hapus dari tampilan
+      cardEl.remove();
+      if (totalScan > 0) totalScan--;
+      document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
+
+      if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+
+      const list = document.getElementById('historyList');
+      if (list && list.children.length === 0) {
+        list.innerHTML = '<div class="empty-placeholder" style="text-align:center; color:var(--text-sub); font-size:11px; padding:28px 10px; opacity:0.6;">NO DATA RECORDED</div>';
       }
     }
 
