@@ -173,21 +173,17 @@
       letter-spacing: 0.4px;
     }
 
-    select, input[type="text"], input[type="date"] {
+    select, input[type="text"] {
       width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-color);
       background: #050302; color: var(--text-main); font-size: 14px; font-weight: 600;
       outline: none;
     }
-    select:focus, input[type="text"]:focus, input[type="date"]:focus {
+    select:focus, input[type="text"]:focus {
       border-color: var(--orange-neon);
     }
     select.select-empty {
       color: var(--orange-bright);
       border-color: rgba(255, 140, 0, 0.6);
-    }
-    input[type="date"] {
-      color-scheme: dark;
-      appearance: none;
     }
 
     .skeleton-box {
@@ -363,19 +359,23 @@
       <button id="btnSenter" class="icon-corner-btn btn-torch-off" onclick="toggleSenter()" disabled title="Nyalakan / Matikan Senter">🔦</button>
     </div>
 
-    <!-- 🔥 KARTU KURIR & TANGGAL PENGIRIMAN (Layout Tetap Sama) 🔥 -->
+    <!-- 🔥 KARTU KURIR & PIL TANGGAL (Layout Sama Persis) 🔥 -->
     <div class="card" id="kurirCard">
       <div class="kurir-top-row">
-        <label for="tanggalKirim">Tanggal Pengiriman</label>
+        <!-- Pil Tanggal: awalnya "PILIH TANGGAL PENGIRIMAN", berubah setelah dipilih -->
+        <label for="tanggalKirim" class="kurir-scan-pill" id="tanggalKirimBtn" style="cursor: pointer;">PILIH TANGGAL</label>
+        
+        <!-- Input Tanggal Tersembunyi (dipicu oleh label di atas) -->
+        <input type="date" id="tanggalKirim" style="display: none;">
+
+        <!-- Pil Counter Kurir -->
         <span class="kurir-scan-pill" id="kurirCounterPill">KURIR: 0 RESI</span>
       </div>
+
       <div id="kurirSkeleton" class="skeleton-box">MENGHUBUNGKAN DATABASE KURIR...</div>
       <select id="kurirSelect" class="select-empty" style="display:none;" onchange="onKurirChange()">
         <option value="">-- PILIH NAMA KURIR --</option>
       </select>
-      <div style="margin-top: 8px;">
-        <input type="date" id="tanggalKirim" style="width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-color); background: #050302; color: var(--text-main); font-size: 14px; font-weight: 600; outline: none; color-scheme: dark;">
-      </div>
     </div>
 
     <div class="sync-bar">
@@ -682,6 +682,18 @@
       }
     }
 
+    // 🔥 Helper: update teks pil tanggal
+    function updateTampilanTanggal(dateString) {
+      const btn = document.getElementById('tanggalKirimBtn');
+      if (!btn) return;
+      if (dateString && dateString.includes('-')) {
+        const parts = dateString.split('-');
+        btn.textContent = `TANGGAL: ${parts[2]}/${parts[1]}/${parts[0]}`;
+      } else {
+        btn.textContent = 'PILIH TANGGAL';
+      }
+    }
+
     window.onload = async function() {
       html5QrCode = new Html5Qrcode("reader");
       aktifkanHardBlockNavigasi();
@@ -717,9 +729,13 @@
         updateKurirCounterPill();
       }
 
-      // 🔥 Setel tanggal default ke hari ini
-      const today = new Date().toISOString().split('T')[0];
-      document.getElementById('tanggalKirim').value = today;
+      // 🔥 Pasang listener untuk pil tanggal (tanpa set default)
+      const tglInput = document.getElementById('tanggalKirim');
+      if (tglInput) {
+        tglInput.addEventListener('change', function() {
+          updateTampilanTanggal(this.value);
+        });
+      }
 
       setInterval(() => prosesAntreanBatch(false), SYNC_INTERVAL_MS);
     };
@@ -760,13 +776,20 @@
     async function toggleKamera() {
       initAudio();
       const kurir = document.getElementById('kurirSelect').value;
+      const tanggal = document.getElementById('tanggalKirim').value; // 🔥 Ambil nilai tanggal
 
-      if (!isScanning && !kurir) {
+      // 🔥 Validasi: WAJIB pilih Kurir DAN Tanggal
+      if (!isScanning && (!kurir || !tanggal)) {
         suaraErrorKeras();
         if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-        triggerVisualFeedback('error', 'kurirCard');
-        tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
-        document.getElementById('kurirSelect').focus();
+
+        if (!tanggal) {
+          triggerVisualFeedback('error', 'tanggalKirimBtn');
+          tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
+        } else if (!kurir) {
+          triggerVisualFeedback('error', 'kurirCard');
+          tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+        }
         return;
       }
 
@@ -888,7 +911,7 @@
       const waktu = formatWaktuScanLokal(new Date());
       const itemId = 'item-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       
-      // 🔥 Ambil nilai tanggal pengiriman
+      // 🔥 Ambil nilai tanggal dari input tersembunyi
       const tglKirim = document.getElementById('tanggalKirim').value;
 
       uploadQueue.push({
@@ -896,7 +919,7 @@
         kurir: kurir,
         resi: resiBersih,
         timestamp: waktu.timestampLengkap,
-        tanggalKirim: tglKirim, // 🔥 Tambahkan ke payload
+        tanggalKirim: tglKirim,
         cekDuplikat: true,
         retryCount: 0
       });
