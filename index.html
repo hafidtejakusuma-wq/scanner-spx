@@ -448,7 +448,7 @@
     const MAX_RETRY_PER_ITEM = 9000;
     const FETCH_TIMEOUT_MS = 90000;
     const BATCH_SIZE = 25;
-    const DEBOUNCE_SCAN_MS = 1500;
+    const DEBOUNCE_SCAN_MS = 2000;
     const MAX_HISTORY_ITEMS = 60;
 
     const WHITELIST_KURIR = [
@@ -759,8 +759,12 @@
         updateKurirCounterPill();
       }
 
+      // 🔥 PAKSA KOSONGKAN TANGGAL (Mencegah browser autofill/cache tanggal lama)
       const tglInput = document.getElementById('tanggalKirim');
       if (tglInput) {
+        tglInput.value = '';
+        updateTampilanTanggal('');
+        
         tglInput.addEventListener('change', function() {
           updateTampilanTanggal(this.value);
         });
@@ -817,7 +821,7 @@
     async function toggleKamera() {
       initAudio();
       const kurir = document.getElementById('kurirSelect').value;
-      const tanggal = document.getElementById('tanggalKirim').value;
+      const tanggal = document.getElementById('tanggalKirim').value.trim();
 
       if (!isScanning && (!kurir || !tanggal)) {
         suaraErrorKeras();
@@ -901,28 +905,55 @@
       masukkanKeAntrean(decodedText);
     }
 
+    // 🔥 PERBAIKAN: Validasi tanggal & kurir di input manual
     function kirimManual() {
       initAudio();
       const input = document.getElementById('manualInput');
+      const tanggal = document.getElementById('tanggalKirim').value.trim();
+      const kurir = document.getElementById('kurirSelect').value;
+
       if (!input.value.trim()) {
         suaraErrorKeras();
         triggerVisualFeedback('error', 'manualCard');
         tampilkanStatus('error', 'Masukkan nomor resi terlebih dahulu.');
         return;
       }
+
+      if (!tanggal || !kurir) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+
+        if (!tanggal) {
+          triggerVisualFeedback('error', 'tanggalKirimBtn');
+          tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
+        } else {
+          triggerVisualFeedback('error', 'kurirCard');
+          tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+        }
+        return;
+      }
+
       masukkanKeAntrean(input.value.trim());
       input.value = '';
     }
 
+    // 🔥 PERBAIKAN: Validasi ganda di dalam fungsi antrean
     function masukkanKeAntrean(nomorResi) {
       const kurir = document.getElementById('kurirSelect').value;
+      const tanggal = document.getElementById('tanggalKirim').value.trim();
       const resiBersih = String(nomorResi).trim().toUpperCase();
 
-      if (!kurir) {
+      if (!kurir || !tanggal) {
         suaraErrorKeras();
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
-        triggerVisualFeedback('error', 'kurirCard');
-        tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+
+        if (!tanggal) {
+          triggerVisualFeedback('error', 'tanggalKirimBtn');
+          tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
+        } else {
+          triggerVisualFeedback('error', 'kurirCard');
+          tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+        }
         return;
       }
 
@@ -1229,7 +1260,6 @@
       const isPending = idx !== -1;
 
       if (isPending) {
-        // Hapus dari antrean lokal
         const item = uploadQueue[idx];
         uploadQueue.splice(idx, 1);
         localCache.delete(item.kurir + '::' + item.resi);
@@ -1238,7 +1268,6 @@
         updateKurirCounterPill();
         tampilkanStatus('error', '🗑️ Antrean DIBATALKAN. Resi bisa di-scan ulang.');
       } else {
-        // Kirim request delete ke server
         if (!resi || !kurir) {
           tampilkanStatus('error', '❌ Data resi/kurir tidak ditemukan');
           return;
@@ -1255,7 +1284,6 @@
             suaraSuksesKeras();
             if (navigator.vibrate) navigator.vibrate(90);
             tampilkanStatus('success', '🗑️ ' + (res.message || 'Resi dihapus dari sheet'));
-            // Refresh counter
             segarkanJumlahSheet();
           } else {
             suaraErrorKeras();
@@ -1270,7 +1298,6 @@
         });
       }
 
-      // Hapus dari tampilan
       cardEl.remove();
       if (totalScan > 0) totalScan--;
       document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
