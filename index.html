@@ -173,17 +173,21 @@
       letter-spacing: 0.4px;
     }
 
-    select, input[type="text"] {
+    select, input[type="text"], input[type="date"] {
       width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-color);
       background: #050302; color: var(--text-main); font-size: 14px; font-weight: 600;
       outline: none;
     }
-    select:focus, input[type="text"]:focus {
+    select:focus, input[type="text"]:focus, input[type="date"]:focus {
       border-color: var(--orange-neon);
     }
     select.select-empty {
       color: var(--orange-bright);
       border-color: rgba(255, 140, 0, 0.6);
+    }
+    input[type="date"] {
+      color-scheme: dark;
+      appearance: none;
     }
 
     .skeleton-box {
@@ -359,15 +363,19 @@
       <button id="btnSenter" class="icon-corner-btn btn-torch-off" onclick="toggleSenter()" disabled title="Nyalakan / Matikan Senter">🔦</button>
     </div>
 
+    <!-- 🔥 KARTU KURIR & TANGGAL PENGIRIMAN (Layout Tetap Sama) 🔥 -->
     <div class="card" id="kurirCard">
       <div class="kurir-top-row">
-        <label for="kurirSelect">Kurir Bertugas</label>
+        <label for="tanggalKirim">Tanggal Pengiriman</label>
         <span class="kurir-scan-pill" id="kurirCounterPill">KURIR: 0 RESI</span>
       </div>
       <div id="kurirSkeleton" class="skeleton-box">MENGHUBUNGKAN DATABASE KURIR...</div>
       <select id="kurirSelect" class="select-empty" style="display:none;" onchange="onKurirChange()">
         <option value="">-- PILIH NAMA KURIR --</option>
       </select>
+      <div style="margin-top: 8px;">
+        <input type="date" id="tanggalKirim" style="width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-color); background: #050302; color: var(--text-main); font-size: 14px; font-weight: 600; outline: none; color-scheme: dark;">
+      </div>
     </div>
 
     <div class="sync-bar">
@@ -709,6 +717,10 @@
         updateKurirCounterPill();
       }
 
+      // 🔥 Setel tanggal default ke hari ini
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('tanggalKirim').value = today;
+
       setInterval(() => prosesAntreanBatch(false), SYNC_INTERVAL_MS);
     };
 
@@ -875,12 +887,16 @@
 
       const waktu = formatWaktuScanLokal(new Date());
       const itemId = 'item-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      
+      // 🔥 Ambil nilai tanggal pengiriman
+      const tglKirim = document.getElementById('tanggalKirim').value;
 
       uploadQueue.push({
         id: itemId,
         kurir: kurir,
         resi: resiBersih,
         timestamp: waktu.timestampLengkap,
+        tanggalKirim: tglKirim, // 🔥 Tambahkan ke payload
         cekDuplikat: true,
         retryCount: 0
       });
