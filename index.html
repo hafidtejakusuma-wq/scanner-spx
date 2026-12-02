@@ -7,8 +7,8 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     :root {
-      --bg-dark: #090604;
-      --bg-card: rgba(18, 11, 7, 0.95);
+      --bg-dark: #121212;
+      --bg-card: rgba(30, 30, 30, 0.95);
       --orange-neon: #ff5500;
       --orange-bright: #ff8c00;
       --orange-dim: rgba(255, 85, 0, 0.16);
@@ -27,7 +27,7 @@
       width: 100%;
       height: 100dvh;
       overflow: hidden;
-      background: radial-gradient(circle at top, #1b0e06 0%, var(--bg-dark) 72%);
+      background: radial-gradient(circle at top, #1e1e1e 0%, var(--bg-dark) 72%);
       color: var(--text-main);
     }
 
@@ -363,7 +363,7 @@
     <div class="card" id="kurirCard">
       <div class="kurir-top-row">
         <!-- Pil Tanggal: awalnya "PILIH TANGGAL PENGIRIMAN", berubah setelah dipilih -->
-        <label for="tanggalKirim" class="kurir-scan-pill" id="tanggalKirimBtn" style="cursor: pointer;">PILIH TANGGAL</label>
+        <label for="tanggalKirim" class="kurir-scan-pill" id="tanggalKirimBtn" style="cursor: pointer;">PILIH TANGGAL PENGIRIMAN</label>
         
         <!-- Input Tanggal Tersembunyi (dipicu oleh label di atas) -->
         <input type="date" id="tanggalKirim" style="display: none;">
@@ -690,7 +690,7 @@
         const parts = dateString.split('-');
         btn.textContent = `TANGGAL: ${parts[2]}/${parts[1]}/${parts[0]}`;
       } else {
-        btn.textContent = 'PILIH TANGGAL';
+        btn.textContent = 'PILIH TANGGAL PENGIRIMAN';
       }
     }
 
