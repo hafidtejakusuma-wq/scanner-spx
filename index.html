@@ -444,8 +444,9 @@
     const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbzgdXi9GUYGHxeo71WL-Ki-cedn2fu38A1tJV2bGPCjOHU-A_hh9TrMIstEDcnH3npIqA/exec';
     const STORAGE_QUEUE_KEY = 'spx_pending_queue_backup_v1';
 
-    const SYNC_INTERVAL_MS = 2500;
-    const FETCH_TIMEOUT_MS = 30000;
+    const SYNC_INTERVAL_MS = 1500;
+    const MAX_RETRY_PER_ITEM = 9000;
+    const FETCH_TIMEOUT_MS = 90000;
     const BATCH_SIZE = 25;
     const DEBOUNCE_SCAN_MS = 2000;
     const MAX_HISTORY_ITEMS = 60;
@@ -558,20 +559,14 @@
             hapusPlaceholderRiwayat();
             parsedQueue.forEach(item => {
               item.retryCount = Number(item.retryCount) || 0;
-              item.serverAccepted = item.serverAccepted === true;
-              item.finalError = item.finalError === true;
-              item.nextAttemptAt = Number(item.nextAttemptAt) || 0;
-              item.unknownCount = Number(item.unknownCount) || 0;
               uploadQueue.push(item);
               localCache.add(item.kurir + '::' + item.resi);
 
               const jamSingkat = (item.timestamp || '').split(' ')[1] || item.timestamp || '';
               list.prepend(buatItemRiwayat(item.id, item.resi, item.kurir, jamSingkat));
-              if (item.finalError) setStatusBadge(item, 'tag-dup', 'GAGAL - PERLU CEK');
-              else if (item.serverAccepted) setStatusBadge(item, 'tag-pending', 'ANTREAN SERVER');
             });
             updateQueueUI();
-            tampilkanStatus('duplicate', '⏳ Memulihkan ' + parsedQueue.length + ' resi lokal dan memeriksa antrean server...');
+            tampilkanStatus('duplicate', '⏳ ' + parsedQueue.length + ' resi belum terkirim, mengirim ulang...');
           }
         }
       } catch (e) {}
@@ -938,13 +933,11 @@
         return;
       }
 
-      if (masukkanKeAntrean(input.value.trim())) {
-        input.value = '';
-      }
+      masukkanKeAntrean(input.value.trim());
+      input.value = '';
     }
 
-    // Validasi konsisten dengan backend. Item disimpan lokal terlebih dahulu,
-    // lalu diterima antrean server sebelum diproses worker.
+    // 🔥 PERBAIKAN: Validasi ganda di dalam fungsi antrean
     function masukkanKeAntrean(nomorResi) {
       const kurir = document.getElementById('kurirSelect').value;
       const tanggal = document.getElementById('tanggalKirim').value.trim();
@@ -953,6 +946,7 @@
       if (!kurir || !tanggal) {
         suaraErrorKeras();
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+
         if (!tanggal) {
           triggerVisualFeedback('error', 'tanggalKirimBtn');
           tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
@@ -960,15 +954,15 @@
           triggerVisualFeedback('error', 'kurirCard');
           tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
         }
-        return false;
+        return;
       }
 
-      if (!/^(SPXID06|ID)[A-Z0-9]+$/.test(resiBersih)) {
+      if (!(resiBersih.startsWith('SPXID06') || resiBersih.startsWith('ID'))) {
         suaraErrorKeras();
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
         triggerVisualFeedback('error', 'scannerCard');
-        tampilkanStatus('error', '⛔ DITOLAK: format resi harus diawali SPXID06 atau ID dan hanya berisi huruf/angka.');
-        return false;
+        tampilkanStatus('error', '⛔ DITOLAK: resi harus diawali SPXID06 atau ID.');
+        return;
       }
 
       const cacheKey = kurir + '::' + resiBersih;
@@ -977,7 +971,7 @@
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
         triggerVisualFeedback('duplicate', 'scannerCard');
         tampilkanStatus('duplicate', '⚠️ DUPLIKAT LOKAL: ' + resiBersih + ' sudah di-scan!');
-        return false;
+        return;
       }
 
       localCache.add(cacheKey);
@@ -986,10 +980,7 @@
       triggerVisualFeedback('success', 'scannerCard');
 
       const waktu = formatWaktuScanLokal(new Date());
-      const uniquePart = (window.crypto && typeof window.crypto.randomUUID === 'function')
-        ? window.crypto.randomUUID()
-        : Date.now() + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
-      const itemId = 'spx-' + uniquePart;
+      const itemId = 'item-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       const tglKirim = document.getElementById('tanggalKirim').value;
 
       uploadQueue.push({
@@ -999,19 +990,14 @@
         timestamp: waktu.timestampLengkap,
         tanggalKirim: tglKirim,
         cekDuplikat: true,
-        retryCount: 0,
-        nextAttemptAt: 0,
-        serverAccepted: false,
-        finalError: false,
-        unknownCount: 0
+        retryCount: 0
       });
 
       jadwalkanSimpanLokal();
       updateQueueUI();
       updateKurirCounterPill();
-      tampilkanStatus('success', '⚡ MASUK ANTREAN LOKAL: ' + resiBersih);
+      tampilkanStatus('success', '⚡ MASUK ANTREAN: ' + resiBersih);
       tambahKeRiwayat(itemId, resiBersih, kurir, waktu.jamSingkat);
-      return true;
     }
 
     function paksaKirimSekarang() {
@@ -1019,183 +1005,150 @@
         tampilkanStatus('success', '✅ Semua data sudah tersinkron ke Google Sheets.');
         return;
       }
-      if (!isSyncing) prosesAntreanBatch(false);
-    }
-
-    function jadwalkanRetryItem(item, errorText) {
-      item.retryCount = (Number(item.retryCount) || 0) + 1;
-      const baseDelay = Math.min(30000, 1000 * Math.pow(2, Math.min(item.retryCount, 5)));
-      item.nextAttemptAt = Date.now() + baseDelay + Math.floor(Math.random() * 900);
-      const badgeEl = document.getElementById('status-' + item.id);
-      if (badgeEl) {
-        badgeEl.className = 'tag-status tag-pending';
-        badgeEl.textContent = 'COBA ULANG';
+      if (!isSyncing) {
+        prosesAntreanBatch(false);
       }
-      if (errorText) console.warn('SPX enqueue retry:', errorText);
-    }
-
-    function setStatusBadge(item, className, textValue) {
-      const badgeEl = document.getElementById('status-' + item.id);
-      if (!badgeEl) return;
-      badgeEl.className = 'tag-status ' + className;
-      badgeEl.textContent = textValue;
     }
 
     async function prosesAntreanBatch(useKeepalive) {
       if (isSyncing || uploadQueue.length === 0) return;
+
       isSyncing = true;
+      const batchToSend = uploadQueue.slice(0, BATCH_SIZE);
+      if (!useKeepalive) {
+        updateSyncStatus(true, 'Mengirim ' + batchToSend.length + ' data...');
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
       try {
-        // LANGKAH 1: Kirim item baru ke antrean pusat. ID item tetap sama saat retry,
-        // sehingga request yang responsnya timeout tidak membuat antrean ganda.
-        const now = Date.now();
-        const batchToEnqueue = uploadQueue
-          .filter(item => !item.serverAccepted && !item.finalError && (Number(item.nextAttemptAt) || 0) <= now)
-          .slice(0, BATCH_SIZE);
+        const fetchOptions = {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ items: batchToSend }),
+          signal: controller.signal
+        };
+        if (useKeepalive) fetchOptions.keepalive = true;
 
-        if (batchToEnqueue.length) {
-          if (!useKeepalive) updateSyncStatus(true, 'Mengirim ' + batchToEnqueue.length + ' resi ke antrean server...');
+        const response = await fetch(WEB_APP_URL, fetchOptions);
+        clearTimeout(timeoutId);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const res = await response.json();
 
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-          try {
-            const response = await fetch(WEB_APP_URL, {
-              method: 'POST',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({
-                action: 'enqueue',
-                items: batchToEnqueue.map(item => ({
-                  id: item.id,
-                  kurir: item.kurir,
-                  resi: item.resi,
-                  timestamp: item.timestamp,
-                  tanggalKirim: item.tanggalKirim,
-                  cekDuplikat: true
-                }))
-              }),
-              signal: controller.signal,
-              keepalive: !!useKeepalive
-            });
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            const res = await response.json();
-            if (res.status !== 'accepted' || !Array.isArray(res.results)) {
-              throw new Error(res.message || res.status || 'Server belum menerima antrean.');
+        if (res.updatedCounts && typeof res.updatedCounts === 'object') {
+          Object.assign(sheetCounts, res.updatedCounts);
+        }
+
+        if (res.status === 'success' && Array.isArray(res.results)) {
+          const sentIds = new Set();
+
+          res.results.forEach((hasil, i) => {
+            const item = batchToSend[i];
+            if (!item || !hasil) return;
+
+            const badgeEl = document.getElementById('status-' + item.id);
+            const cardEl = document.getElementById(item.id);
+
+            if (hasil.status === 'success') {
+              sentIds.add(item.id);
+              if (badgeEl) {
+                badgeEl.className = 'tag-status tag-ok';
+                badgeEl.textContent = 'TERSIMPAN #' + hasil.no;
+              }
+              if (cardEl) cardEl.classList.add('synced');
+            } else if (hasil.status === 'duplicate') {
+              sentIds.add(item.id);
+              if (badgeEl) {
+                badgeEl.className = 'tag-status tag-dup';
+                badgeEl.textContent = 'DUPLIKAT SHEET';
+              }
+              if (cardEl) cardEl.classList.add('dup');
+            } else if (hasil.status === 'error') {
+              sentIds.add(item.id);
+              if (badgeEl) {
+                badgeEl.className = 'tag-status tag-dup';
+                badgeEl.textContent = 'GAGAL';
+              }
+              if (cardEl) cardEl.classList.add('dup');
+              tampilkanStatus('error', 'Ditolak (' + item.resi + '): ' + (hasil.message || 'Error'));
             }
+          });
 
-            const resultById = new Map(res.results.map(result => [String(result.id), result]));
-            batchToEnqueue.forEach(item => {
-              const result = resultById.get(String(item.id));
-              if (!result) {
-                jadwalkanRetryItem(item, 'Respons server tidak memuat ID ' + item.id);
-                return;
-              }
-              if (result.status === 'error') {
-                item.finalError = true;
-                item.serverAccepted = false;
-                setStatusBadge(item, 'tag-dup', 'GAGAL - PERLU CEK');
-                tampilkanStatus('error', 'Ditolak (' + item.resi + '): ' + (result.message || 'Data tidak valid.'));
-                return;
-              }
-              item.serverAccepted = true;
-              item.retryCount = 0;
-              item.nextAttemptAt = 0;
-              setStatusBadge(item, 'tag-pending', 'ANTREAN SERVER');
+          if (sentIds.size > 0) {
+            uploadQueue = uploadQueue.filter(item => !sentIds.has(item.id));
+            sentIds.forEach(id => {
+              const item = batchToSend.find(x => x.id === id);
+              if (item) localCache.delete(item.kurir + '::' + item.resi);
             });
             simpanCadanganLokal();
-          } finally {
-            clearTimeout(timeoutId);
           }
-        }
 
-        // LANGKAH 2: Poll status item yang sudah diterima server.
-        // Poll maksimal 25 ID agar URL tetap pendek dan beban GET terkendali.
-        if (!useKeepalive) {
-          const batchToPoll = uploadQueue
-            .filter(item => item.serverAccepted && !item.finalError)
-            .slice(0, BATCH_SIZE);
+          updateKurirCounterPill();
 
-          if (batchToPoll.length) {
-            const ids = batchToPoll.map(item => item.id).join(',');
-            const statusUrl = WEB_APP_URL + '?action=status&ids=' + encodeURIComponent(ids);
-            const response = await fetch(statusUrl, { cache: 'no-store' });
-            if (!response.ok) throw new Error('HTTP status ' + response.status);
-            const res = await response.json();
-            if (res.status !== 'success' || !Array.isArray(res.results)) {
-              throw new Error(res.message || 'Gagal membaca status antrean.');
-            }
-
-            const statusById = new Map(res.results.map(result => [String(result.id), result]));
-            const completedIds = new Set();
-
-            batchToPoll.forEach(item => {
-              const result = statusById.get(String(item.id));
-              if (!result) return;
-
-              const status = String(result.status || '').toUpperCase();
-              if (status === 'PENDING') {
-                setStatusBadge(item, 'tag-pending', 'MENUNGGU WORKER');
-              } else if (status === 'PROCESSING') {
-                setStatusBadge(item, 'tag-pending', 'DIPROSES SERVER');
-              } else if (status === 'SAVED') {
-                setStatusBadge(item, 'tag-ok', 'TERSIMPAN #' + result.no);
-                const cardEl = document.getElementById(item.id);
-                if (cardEl) cardEl.classList.add('synced');
-                sheetCounts[item.kurir] = (Number(sheetCounts[item.kurir]) || 0) + 1;
-                localCache.delete(item.kurir + '::' + item.resi);
-                completedIds.add(item.id);
-              } else if (status === 'DUPLICATE') {
-                setStatusBadge(item, 'tag-dup', 'DUPLIKAT SHEET');
-                const cardEl = document.getElementById(item.id);
-                if (cardEl) cardEl.classList.add('dup');
-                localCache.delete(item.kurir + '::' + item.resi);
-                completedIds.add(item.id);
-              } else if (status === 'ERROR') {
-                item.finalError = true;
-                setStatusBadge(item, 'tag-dup', 'GAGAL - PERLU CEK');
-                tampilkanStatus('error', 'Gagal (' + item.resi + '): ' + (result.message || 'Periksa data resi.'));
-              } else if (status === 'CANCELLED') {
-                setStatusBadge(item, 'tag-dup', 'DIBATALKAN');
-                localCache.delete(item.kurir + '::' + item.resi);
-                completedIds.add(item.id);
-              } else if (status === 'UNKNOWN') {
-                item.unknownCount = (Number(item.unknownCount) || 0) + 1;
-                if (item.unknownCount >= 3) {
-                  // Re-submit ID yang sama; server memeriksa active queue dan queue log.
-                  item.serverAccepted = false;
-                  item.unknownCount = 0;
-                  item.nextAttemptAt = Date.now() + 3000;
-                  setStatusBadge(item, 'tag-pending', 'MENYINKRONKAN ULANG');
-                }
-              }
-            });
-
-            if (completedIds.size) {
-              uploadQueue = uploadQueue.filter(item => !completedIds.has(item.id));
-              simpanCadanganLokal();
-            }
-            updateKurirCounterPill();
+          if (uploadQueue.length > 0) {
+            updateSyncStatus(true, uploadQueue.length + ' data menunggu dikirim ulang...');
+          } else {
+            updateSyncStatus(false, 'Semua Data Tersinkron');
+            pasangKunciBack();
           }
-        }
-
-        if (uploadQueue.length === 0) {
-          updateSyncStatus(false, 'Semua Data Tersimpan');
-          pasangKunciBack();
-        } else if (uploadQueue.some(item => item.finalError)) {
-          updateSyncStatus(true, 'Ada resi gagal yang perlu diperiksa.');
-        } else if (uploadQueue.some(item => !item.serverAccepted)) {
-          updateSyncStatus(true, 'Mengirim antrean lokal yang belum diterima server...');
         } else {
-          updateSyncStatus(true, 'Menunggu konfirmasi penyimpanan dari server...');
+          const droppedIds = new Set();
+          batchToSend.forEach(item => {
+            item.retryCount = (item.retryCount || 0) + 1;
+            const badgeEl = document.getElementById('status-' + item.id);
+            if (item.retryCount >= MAX_RETRY_PER_ITEM) {
+              droppedIds.add(item.id);
+              if (badgeEl) {
+                badgeEl.className = 'tag-status tag-dup';
+                badgeEl.textContent = 'GAGAL (' + MAX_RETRY_PER_ITEM + 'x)';
+              }
+            } else if (badgeEl) {
+              badgeEl.className = 'tag-status tag-pending';
+              badgeEl.textContent = 'ULANG (' + item.retryCount + '/' + MAX_RETRY_PER_ITEM + ')';
+            }
+          });
+          if (droppedIds.size > 0) {
+            uploadQueue = uploadQueue.filter(item => !droppedIds.has(item.id));
+            droppedIds.forEach(id => {
+              const item = batchToSend.find(x => x.id === id);
+              if (item) localCache.delete(item.kurir + '::' + item.resi);
+            });
+          }
+          simpanCadanganLokal();
+          updateKurirCounterPill();
+          updateSyncStatus(uploadQueue.length > 0, uploadQueue.length > 0 ? 'Server sibuk, mencoba ulang...' : 'Antrean selesai');
         }
       } catch (err) {
-        // Jangan pernah membuang item hanya karena jaringan timeout atau server sibuk.
-        const retryBatch = uploadQueue
-          .filter(item => !item.serverAccepted && !item.finalError)
-          .slice(0, BATCH_SIZE);
-        retryBatch.forEach(item => jadwalkanRetryItem(item, err.message));
+        clearTimeout(timeoutId);
+        const droppedIds = new Set();
+        batchToSend.forEach(item => {
+          item.retryCount = (item.retryCount || 0) + 1;
+          const badgeEl = document.getElementById('status-' + item.id);
+          if (item.retryCount >= MAX_RETRY_PER_ITEM) {
+            droppedIds.add(item.id);
+            if (badgeEl) {
+              badgeEl.className = 'tag-status tag-dup';
+              badgeEl.textContent = 'GAGAL (' + MAX_RETRY_PER_ITEM + 'x)';
+            }
+          } else if (badgeEl) {
+            badgeEl.className = 'tag-status tag-pending';
+            badgeEl.textContent = 'ULANG (' + item.retryCount + '/' + MAX_RETRY_PER_ITEM + ')';
+          }
+        });
+        if (droppedIds.size > 0) {
+          uploadQueue = uploadQueue.filter(item => !droppedIds.has(item.id));
+          droppedIds.forEach(id => {
+            const item = batchToSend.find(x => x.id === id);
+            if (item) localCache.delete(item.kurir + '::' + item.resi);
+          });
+        }
         simpanCadanganLokal();
-        const alasan = err.name === 'AbortError' ? 'Timeout jaringan' : (err.message || 'Koneksi terputus');
-        updateSyncStatus(uploadQueue.length > 0, alasan + '. Antrean lokal tetap aman; mencoba ulang otomatis.');
+        updateKurirCounterPill();
+        if (!useKeepalive) {
+          const alasan = err.name === 'AbortError' ? 'Timeout jaringan' : 'Koneksi terputus';
+          updateSyncStatus(true, uploadQueue.length > 0 ? alasan + '. Antrean aman, kirim ulang...' : 'Antrean selesai');
+        }
       } finally {
         isSyncing = false;
         updateQueueUI();
@@ -1297,100 +1250,63 @@
       }
     }
 
-    function hapusKartuRiwayatLokal_(itemId) {
-      const cardEl = document.getElementById(itemId);
-      if (cardEl) cardEl.remove();
-      if (totalScan > 0) totalScan--;
-      document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
-      const list = document.getElementById('historyList');
-      if (list && list.children.length === 0) {
-        list.innerHTML = '<div class="empty-placeholder" style="text-align:center; color:var(--text-sub); font-size:11px; padding:28px 10px; opacity:0.6;">NO DATA RECORDED</div>';
-      }
-    }
-
-    function keluarkanDariAntreanLokal_(item) {
-      uploadQueue = uploadQueue.filter(entry => entry.id !== item.id);
-      localCache.delete(item.kurir + '::' + item.resi);
-      simpanCadanganLokal();
-      updateQueueUI();
-      updateKurirCounterPill();
-    }
-
-    async function hapusResiServer_(resi, kurir) {
-      const response = await fetch(WEB_APP_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'delete', resi: resi, kurir: kurir })
-      });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      return await response.json();
-    }
-
-    async function hapusItemRiwayat(itemId) {
+    function hapusItemRiwayat(itemId) {
       const cardEl = document.getElementById(itemId);
       if (!cardEl) return;
 
       const resi = cardEl.dataset.resi;
       const kurir = cardEl.dataset.kurir;
-      const queuedItem = uploadQueue.find(item => item.id === itemId);
+      const idx = uploadQueue.findIndex(i => i.id === itemId);
+      const isPending = idx !== -1;
 
-      if (queuedItem && !queuedItem.serverAccepted) {
-        keluarkanDariAntreanLokal_(queuedItem);
-        hapusKartuRiwayatLokal_(itemId);
-        tampilkanStatus('error', '🗑️ Resi dibatalkan dari antrean lokal.');
-        return;
+      if (isPending) {
+        const item = uploadQueue[idx];
+        uploadQueue.splice(idx, 1);
+        localCache.delete(item.kurir + '::' + item.resi);
+        simpanCadanganLokal();
+        updateQueueUI();
+        updateKurirCounterPill();
+        tampilkanStatus('error', '🗑️ Antrean DIBATALKAN. Resi bisa di-scan ulang.');
+      } else {
+        if (!resi || !kurir) {
+          tampilkanStatus('error', '❌ Data resi/kurir tidak ditemukan');
+          return;
+        }
+        tampilkanStatus('duplicate', '⏳ Menghapus resi dari server...');
+        fetch(WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'delete', resi: resi, kurir: kurir })
+        })
+        .then(res => res.json())
+        .then(res => {
+          if (res.status === 'success') {
+            suaraSuksesKeras();
+            if (navigator.vibrate) navigator.vibrate(90);
+            tampilkanStatus('success', '🗑️ ' + (res.message || 'Resi dihapus dari sheet'));
+            segarkanJumlahSheet();
+          } else {
+            suaraErrorKeras();
+            if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+            tampilkanStatus('error', '❌ Gagal hapus: ' + (res.message || 'Error'));
+          }
+        })
+        .catch(err => {
+          suaraErrorKeras();
+          if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+          tampilkanStatus('error', '❌ Error jaringan: ' + err.message);
+        });
       }
 
-      try {
-        if (queuedItem && queuedItem.serverAccepted) {
-          tampilkanStatus('duplicate', '⏳ Memeriksa apakah resi masih menunggu atau sudah tersimpan...');
-          const cancelResponse = await fetch(WEB_APP_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'cancel', id: itemId })
-          });
-          if (!cancelResponse.ok) throw new Error('HTTP ' + cancelResponse.status);
-          const cancelResult = await cancelResponse.json();
-          if (cancelResult.status !== 'success') throw new Error(cancelResult.message || 'Gagal membatalkan antrean.');
+      cardEl.remove();
+      if (totalScan > 0) totalScan--;
+      document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
 
-          const serverState = String(cancelResult.queueStatus || '').toUpperCase();
-          if (serverState === 'CANCELLED') {
-            keluarkanDariAntreanLokal_(queuedItem);
-            hapusKartuRiwayatLokal_(itemId);
-            tampilkanStatus('success', '🗑️ Antrean berhasil dibatalkan di server.');
-            return;
-          }
-          if (serverState === 'PROCESSING' || serverState === 'PENDING') {
-            tampilkanStatus('error', 'Resi sedang diproses server. Coba hapus kembali setelah status selesai.');
-            return;
-          }
-          if (serverState === 'DUPLICATE' || serverState === 'ERROR') {
-            keluarkanDariAntreanLokal_(queuedItem);
-            hapusKartuRiwayatLokal_(itemId);
-            tampilkanStatus('success', 'Log lokal dihapus. Data yang sudah ada tidak dihapus dari sheet.');
-            return;
-          }
-          if (serverState !== 'SAVED') {
-            tampilkanStatus('error', 'Status antrean belum dapat dipastikan: ' + serverState);
-            return;
-          }
-        }
+      if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
 
-        if (!resi || !kurir) throw new Error('Data resi/kurir tidak ditemukan.');
-        tampilkanStatus('duplicate', '⏳ Menghapus resi dari Google Sheets...');
-        const result = await hapusResiServer_(resi, kurir);
-        if (result.status !== 'success') throw new Error(result.message || 'Gagal menghapus resi.');
-
-        if (queuedItem) keluarkanDariAntreanLokal_(queuedItem);
-        hapusKartuRiwayatLokal_(itemId);
-        suaraSuksesKeras();
-        if (navigator.vibrate) navigator.vibrate(90);
-        tampilkanStatus('success', '🗑️ ' + (result.message || 'Resi berhasil dihapus dari sheet.'));
-        segarkanJumlahSheet();
-      } catch (err) {
-        suaraErrorKeras();
-        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
-        tampilkanStatus('error', '❌ Gagal menghapus: ' + err.message);
+      const list = document.getElementById('historyList');
+      if (list && list.children.length === 0) {
+        list.innerHTML = '<div class="empty-placeholder" style="text-align:center; color:var(--text-sub); font-size:11px; padding:28px 10px; opacity:0.6;">NO DATA RECORDED</div>';
       }
     }
 
