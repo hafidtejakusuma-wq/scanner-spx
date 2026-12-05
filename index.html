@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#121212">
+  <title>SPX Express Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg-dark:#121212; --bg-card:rgba(30,30,30,.95); --orange-neon:#ff5500;
+      --orange-bright:#ff8c00; --orange-dim:rgba(255,85,0,.16); --green-neon:#10b981;
+      --yellow-neon:#f59e0b; --red-neon:#ef4444; --text-main:#f4f4f5;
+      --text-sub:#d4d4d8; --border-color:rgba(255,107,0,.65);
+    }
+    *{box-sizing:border-box;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+    html,body{margin:0;padding:0;width:100%;height:100dvh;overflow:hidden;background:radial-gradient(circle at top,#1e1e1e 0%,var(--bg-dark) 72%);color:var(--text-main)}
+    .container{width:100%;max-width:100%;height:100dvh;margin:0 auto;padding:4px 12px 10px;position:relative;z-index:2;display:flex;flex-direction:column;gap:7px}
+    @media(min-width:600px){.container{max-width:480px}}
+    .header{display:flex;align-items:center;justify-content:space-between;height:54px;padding-top:2px;flex-shrink:0}
+    .header-left-group{display:flex;align-items:center;gap:5px;flex-shrink:0}
+    .brand-center{display:flex;align-items:flex-end;justify-content:center;height:50px}
+    .robot-mascot{width:60px;height:50px;object-fit:contain;cursor:pointer;margin-right:-2px}
+    .robot-mascot:active{transform:scale(.94)}
+    .center-logo{width:100px;height:40px;object-fit:contain;margin-bottom:-2px}
+    .icon-corner-btn{width:42px;height:42px;padding:0;border-radius:12px;font-size:19px;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
+    .icon-corner-btn:active:not(:disabled){transform:scale(.94)}
+    .icon-corner-btn:disabled{opacity:.42;cursor:not-allowed}
+    .fps-select-btn{width:42px;height:42px;padding:0 2px;border-radius:12px;font-size:11px;font-weight:800;text-align:center;text-align-last:center;background:rgba(18,11,7,.95);color:var(--orange-bright);border:1.5px solid var(--border-color);cursor:pointer;flex-shrink:0;outline:none}
+    .btn-cam-start,.btn-torch-off{background:linear-gradient(135deg,#ff7b00,#ff3d00);color:#fff;border:1px solid rgba(255,160,80,.5)}
+    .btn-cam-stop{background:#1a100a;color:var(--orange-bright);border:1.5px solid var(--orange-neon)}
+    .btn-torch-on{background:#fff;color:#000;border:1px solid #fff}
+    @media(max-width:350px){.header{height:48px}.brand-center{height:45px}.robot-mascot{width:54px;height:45px;margin-right:-1px}.center-logo{width:90px;height:36px}.icon-corner-btn,.fps-select-btn{width:38px;height:38px;font-size:17px}.fps-select-btn{font-size:10px}}
+    .card{position:relative;border-radius:14px;background:var(--bg-card);border:1.5px solid var(--border-color);padding:8px 10px;flex-shrink:0}
+    label{display:block;font-size:10px;font-weight:700;color:var(--text-sub);margin-bottom:5px;text-transform:uppercase;letter-spacing:.9px}
+    .kurir-top-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}
+    .kurir-top-row label{margin-bottom:0}
+    .kurir-scan-pill{font-size:10px;font-weight:800;color:var(--orange-bright);background:var(--orange-dim);border:1px solid rgba(255,107,0,.55);padding:1px 8px;border-radius:99px;letter-spacing:.4px}
+    select,input[type=text],input[type=password]{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border-color);background:#050302;color:var(--text-main);font-size:14px;font-weight:600;outline:none}
+    select:focus,input[type=text]:focus,input[type=password]:focus{border-color:var(--orange-neon)}
+    select.select-empty{color:var(--orange-bright);border-color:rgba(255,140,0,.6)}
+    .skeleton-box{width:100%;height:38px;border-radius:10px;background:#1b100a;border:1px solid rgba(255,107,0,.35);display:flex;align-items:center;padding:0 12px;font-size:11px;color:rgba(255,160,80,.8)}
+    .sync-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;background:rgba(5,3,2,.92);border:1px solid var(--border-color);border-radius:10px;padding:6px 9px;font-size:11px;flex-shrink:0;min-height:34px}
+    .sync-left{display:flex;align-items:center;min-width:0;overflow:hidden}.sync-left #syncText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sync-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:#10b981;flex-shrink:0}.sync-dot.busy{background:#ff6b00}
+    .sync-actions{display:flex;align-items:center;gap:5px;flex-shrink:0}
+    .queue-force-btn{color:var(--orange-bright);font-weight:700;cursor:pointer;padding:2px 7px;border-radius:6px;border:1px solid transparent;white-space:nowrap}
+    .queue-force-btn.pending{background:rgba(255,85,0,.22);border-color:var(--orange-neon)}
+    .operator-badge{background:#21140b;color:#ffc18a;border:1px solid rgba(255,107,0,.5);border-radius:6px;padding:3px 6px;font-size:10px;font-weight:700;max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+    #statusBox{display:none;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:700;text-align:center;flex-shrink:0}
+    .status-success{display:block!important;background:rgba(16,185,129,.22);border:1px solid #10b981;color:#34d399}
+    .status-duplicate{display:block!important;background:rgba(245,158,11,.22);border:1px solid #f59e0b;color:#fbbf24}
+    .status-error{display:block!important;background:rgba(239,68,68,.22);border:1px solid #ef4444;color:#f87171}
+    .scanner-card{flex:1;min-height:170px;display:flex;flex-direction:column;padding:7px}
+    #reader-wrapper{position:relative;width:100%;height:100%;border-radius:10px;overflow:hidden;background:#000;border:1px solid var(--border-color)}
+    #reader{width:100%;height:100%}#reader video{width:100%!important;height:100%!important;object-fit:cover!important}
+    .cam-corners{position:absolute;inset:12px;pointer-events:none;z-index:10;opacity:.45}.cam-active .cam-corners{opacity:1}
+    .cam-corners span{position:absolute;width:22px;height:22px;border-color:var(--orange-neon);border-style:solid}
+    .cam-corners span:nth-child(1){top:0;left:0;border-width:3px 0 0 3px;border-top-left-radius:6px}
+    .cam-corners span:nth-child(2){top:0;right:0;border-width:3px 3px 0 0;border-top-right-radius:6px}
+    .cam-corners span:nth-child(3){bottom:0;left:0;border-width:0 0 3px 3px;border-bottom-left-radius:6px}
+    .cam-corners span:nth-child(4){bottom:0;right:0;border-width:0 3px 3px 0;border-bottom-right-radius:6px}
+    .manual-row{display:flex;gap:8px}.manual-row input{flex:1;min-width:0}
+    .btn-manual{padding:10px 14px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;text-transform:uppercase;letter-spacing:.5px;background:var(--orange-dim);color:var(--orange-bright);border:1px solid var(--orange-neon)}
+    .btn-manual:active{transform:scale(.95)}
+    .card.feedback-success{border-color:var(--green-neon)}.card.feedback-error{border-color:var(--red-neon)}
+    .history-card{flex-shrink:0;display:flex;flex-direction:column;padding:7px 10px}
+    .history-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0}
+    .badge{background:var(--orange-neon);color:#fff;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800}
+    .history-list{height:92px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+    .history-item{background:#070504;padding:6px 10px;border-radius:8px;border-left:3px solid #f59e0b;display:flex;justify-content:space-between;align-items:center;font-size:12px;flex-shrink:0;min-height:42px}
+    .history-item.synced{border-left-color:#10b981}.history-item.dup{border-left-color:#ef4444;opacity:.75}
+    .history-resi{font-weight:700;color:#fff;font-family:monospace;font-size:13px}.history-meta{font-size:10px;color:var(--text-sub);margin-top:1px}
+    .tag-status{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px}.tag-pending{background:rgba(245,158,11,.2);color:#fbbf24}.tag-ok{background:rgba(16,185,129,.2);color:#34d399}.tag-dup{background:rgba(239,68,68,.2);color:#f87171}
+    .history-right{display:flex;align-items:center;gap:6px;flex-shrink:0}.history-del-btn{background:transparent;border:1px solid rgba(239,68,68,.45);color:#f87171;font-size:13px;line-height:1;padding:2px 6px;border-radius:6px;cursor:pointer;flex-shrink:0}
+    .history-del-btn:active{transform:scale(.88);background:rgba(239,68,68,.22)}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:none;align-items:center;justify-content:center;padding:16px}
+    .modal-backdrop.open{display:flex}.modal-box{width:100%;max-width:330px;background:#140c08;border:1.5px solid var(--orange-neon);border-radius:16px;padding:18px;text-align:center}
+    .modal-title{font-size:15px;font-weight:800;color:var(--orange-bright);margin-bottom:8px;letter-spacing:.8px}.modal-desc{font-size:13px;color:var(--text-sub);line-height:1.4;margin-bottom:12px}
+    .modal-pass{width:100%;padding:10px;border-radius:10px;border:1px solid var(--orange-neon);background:#000;color:#fff;font-size:16px;font-weight:800;text-align:center;letter-spacing:2px;margin-bottom:12px;outline:none}
+    .modal-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}.modal-btns button{padding:10px;border:none;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer}
+    .btn-modal-cancel{background:#27272a;color:#d4d4d8}.btn-modal-ok{background:linear-gradient(135deg,#ff7b00,#ff3d00);color:#fff}
+    .login-backdrop{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;padding:18px}
+    .login-backdrop.hidden{display:none}.login-box{width:100%;max-width:360px;border:1.5px solid var(--orange-neon);border-radius:18px;background:#140c08;padding:22px;box-shadow:0 16px 50px rgba(0,0,0,.55)}
+    .login-title{font-size:18px;font-weight:900;color:var(--orange-bright);text-align:center;letter-spacing:.8px;margin-bottom:5px}
+    .login-subtitle{font-size:12px;line-height:1.5;color:var(--text-sub);text-align:center;margin-bottom:18px}
+    .login-box label{margin-top:10px}.login-box input{height:42px}.login-submit{width:100%;height:42px;margin-top:16px;border:0;border-radius:10px;background:linear-gradient(135deg,#ff7b00,#ff3d00);color:#fff;font-weight:800;cursor:pointer}
+    .login-error{display:none;margin-top:12px;padding:8px;border-radius:8px;background:rgba(239,68,68,.16);border:1px solid #ef4444;color:#fca5a5;font-size:12px;text-align:center}
+    .login-note{font-size:10px;color:#a1a1aa;text-align:center;margin-top:12px;line-height:1.4}
+    body:not(.authenticated) .container{filter:blur(2px);pointer-events:none}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-left-group">
+        <button id="btnKamera" class="icon-corner-btn btn-cam-start" onclick="toggleKamera()" title="Aktifkan / Matikan Kamera">📷</button>
+        <select id="fpsSelect" class="fps-select-btn" onchange="onFpsChange()" title="Pilih FPS Kamera">
+          <option value="50">50F</option><option value="5">5F</option><option value="10">10F</option><option value="15">15F</option><option value="20" selected>20F</option>
+        </select>
+      </div>
+      <div class="brand-center">
+        <img src="robot-header.gif" alt="SPX Robot Arsip" id="robotMascot" class="robot-mascot" onclick="bukaModalArsip()" title="Arsipkan data 32 sheet kurir">
+        <img src="logo-header.png" alt="SPX Express" class="center-logo">
+      </div>
+      <button id="btnSenter" class="icon-corner-btn btn-torch-off" onclick="toggleSenter()" disabled title="Nyalakan / Matikan Senter">🔦</button>
+    </div>
+
+    <div class="card" id="kurirCard">
+      <div class="kurir-top-row">
+        <label for="tanggalKirim" class="kurir-scan-pill" id="tanggalKirimBtn" style="cursor:pointer">PILIH TANGGAL PENGIRIMAN</label>
+        <input type="date" id="tanggalKirim" style="display:none">
+        <span class="kurir-scan-pill" id="kurirCounterPill">KURIR: 0 RESI</span>
+      </div>
+      <div id="kurirSkeleton" class="skeleton-box">MENGHUBUNGKAN DATABASE KURIR...</div>
+      <select id="kurirSelect" class="select-empty" style="display:none" onchange="onKurirChange()">
+        <option value="">-- PILIH NAMA KURIR --</option>
+      </select>
+    </div>
+
+    <div class="sync-bar">
+      <div class="sync-left"><span class="sync-dot" id="syncDot"></span><span id="syncText">Menunggu login...</span></div>
+      <div class="sync-actions">
+        <button class="operator-badge" id="operatorBadge" type="button" onclick="logoutOperator()" title="Klik untuk keluar">BELUM LOGIN</button>
+        <div class="queue-force-btn" id="queueCount" onclick="paksaKirimSekarang()" title="Ketuk untuk kirim ulang sekarang">Antrean: 0</div>
+      </div>
+    </div>
+
+    <div id="statusBox"></div>
+    <div class="card scanner-card" id="scannerCard">
+      <div id="reader-wrapper"><div class="cam-corners"><span></span><span></span><span></span><span></span></div><div id="reader"></div></div>
+    </div>
+
+    <div class="card" id="manualCard">
+      <label for="manualInput">Manual Override (SPXID06 / ID)</label>
+      <div class="manual-row">
+        <input type="text" id="manualInput" placeholder="Contoh: SPXID06... atau ID..." onkeydown="if(event.key==='Enter') kirimManual()">
+        <button class="btn-manual" onclick="kirimManual()">TRANSMIT</button>
+      </div>
+    </div>
+
+    <div class="card history-card" id="historyCard">
+      <div class="history-header"><span style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-sub)">Log Transmisi</span><span class="badge" id="scanCounter">0 SCAN</span></div>
+      <div class="history-list" id="historyList"><div class="empty-placeholder" style="text-align:center;color:var(--text-sub);font-size:11px;padding:28px 10px;opacity:.6">NO DATA RECORDED</div></div>
+    </div>
+  </div>
+
+  <div id="loginOverlay" class="login-backdrop">
+    <form class="login-box" id="loginForm">
+      <div class="login-title">SPX SCANNER LOGIN</div>
+      <div class="login-subtitle">Masuk menggunakan akun operator yang telah didaftarkan oleh admin.</div>
+      <label for="loginUsername">USERNAME</label>
+      <input type="text" id="loginUsername" autocomplete="username" maxlength="80" required>
+      <label for="loginAccessKey">ACCESS KEY</label>
+      <input type="password" id="loginAccessKey" autocomplete="current-password" minlength="32" maxlength="256" required>
+      <button class="login-submit" id="loginSubmit" type="submit">MASUK</button>
+      <div id="loginError" class="login-error"></div>
+      <div class="login-note">Access key tidak disimpan di perangkat. Sesi login berlaku 12 jam per perangkat.</div>
+    </form>
+  </div>
+
+  <div id="archiveModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title">ARSIPKAN 32 SHEET KURIR</div>
+      <div class="modal-desc">Seluruh data dari sheet kurir yang terdaftar akan dipindahkan ke <b>Resi History</b>, kemudian sheet kurir dikosongkan. Fitur ini hanya tersedia untuk ADMIN. Ketik <b>ARSIPKAN</b> untuk konfirmasi.</div>
+      <input type="text" id="archivePassInput" class="modal-pass" maxlength="20" placeholder="KETIK ARSIPKAN" autocomplete="off">
+      <div class="modal-btns"><button class="btn-modal-cancel" onclick="tutupModalArsip()">BATAL</button><button class="btn-modal-ok" onclick="prosesArsipData()">ARSIPKAN</button></div>
+    </div>
+  </div>
+
+  <script>
+    // GANTI nilai ini dengan URL Worker Cloudflare setelah Worker diperbarui.
+    // Contoh format: https://spx-scanner-api-test.SUBDOMAIN.workers.dev
+    const API_BASE_URL = 'https://GANTI-DENGAN-URL-WORKER-ANDA';
+    const AUTH_STORAGE_KEY = 'spx_scanner_auth_v2';
+    const DEVICE_ID_KEY = 'spx_scanner_device_id_v1';
+    const STORAGE_QUEUE_KEY = 'spx_pending_queue_backup_v1';
+
+    const SYNC_INTERVAL_MS = 1500;
+    const MAX_RETRY_PER_ITEM = 9000;
+    const FETCH_TIMEOUT_MS = 90000;
+    const BATCH_SIZE = 25;
+    const DEBOUNCE_SCAN_MS = 2000;
+    const MAX_HISTORY_ITEMS = 60;
+    const RESI_REGEX = /^(SPXID06|ID)[A-Z0-9]+$/;
+
+    let html5QrCode = null;
+    let isScanning = false;
+    let isTorchOn = false;
+    let selectedFps = 20;
+    let wakeLock = null;
+    let lastScannedCode = '';
+    let lastScannedTime = 0;
+    let totalScan = 0;
+    let sheetCounts = {};
+    let audioCtx = null;
+    let saveTimer = null;
+    let sessionToken = '';
+    let currentOperator = null;
+    let uploadQueue = [];
+    let isSyncing = false;
+    let bootstrapLoaded = false;
+
+    const localCache = new Set();
+
+    function getApiUrl(path) {
+      const base = String(API_BASE_URL || '').trim().replace(/\/+$/, '');
+      if (!base || base.includes('GANTI-DENGAN-URL-WORKER-ANDA')) {
+        throw new Error('Atur API_BASE_URL pada index.html ke URL Worker Cloudflare terlebih dahulu.');
+      }
+      return base + path;
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = new Headers(options.headers || {});
+      if (sessionToken && path !== '/api/auth/login') headers.set('Authorization', 'Bearer ' + sessionToken);
+      if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+
+      const response = await fetch(getApiUrl(path), { ...options, headers });
+      let data;
+      try { data = await response.json(); }
+      catch { throw new Error('Server mengirim respons yang bukan JSON.'); }
+
+      if (response.status === 401 && path !== '/api/auth/login') {
+        hapusSesiLokal();
+        tampilkanLogin('Sesi berakhir atau tidak valid. Silakan login kembali.');
+        const error = new Error(data.error || 'Sesi login tidak valid.');
+        error.status = 401;
+        throw error;
+      }
+      if (!response.ok || data.success === false) {
+        const error = new Error(data.error || data.message || ('HTTP ' + response.status));
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    function buatDeviceId() {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id || !/^[A-Za-z0-9._:-]{16,128}$/.test(id)) {
+        id = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID().replace(/-/g, '')
+          : 'spx-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    }
+
+    function bacaSesiLokal() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+        if (saved && typeof saved.token === 'string') {
+          sessionToken = saved.token;
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function simpanSesiLokal(data) {
+      sessionToken = data.token;
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token: data.token, operator: data.operator, expires_at: data.session && data.session.expires_at }));
+    }
+
+    async function hentikanKamera() {
+      try {
+        if (isScanning && html5QrCode) {
+          if (isTorchOn) await setTorchState(false);
+          await html5QrCode.stop();
+        }
+      } catch (e) {}
+      isScanning = false;
+      isTorchOn = false;
+      await lepasWakeLock();
+      const wrapper = document.getElementById('reader-wrapper');
+      const cameraButton = document.getElementById('btnKamera');
+      const torchButton = document.getElementById('btnSenter');
+      if (wrapper) wrapper.classList.remove('cam-active');
+      if (cameraButton) {
+        cameraButton.textContent = '📷';
+        cameraButton.className = 'icon-corner-btn btn-cam-start';
+      }
+      if (torchButton) {
+        torchButton.disabled = true;
+        torchButton.className = 'icon-corner-btn btn-torch-off';
+      }
+    }
+
+    function hapusSesiLokal() {
+      void hentikanKamera();
+      sessionToken = '';
+      currentOperator = null;
+      bootstrapLoaded = false;
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      document.body.classList.remove('authenticated');
+      const badge = document.getElementById('operatorBadge');
+      if (badge) badge.textContent = 'BELUM LOGIN';
+    }
+
+    function tampilkanLogin(message) {
+      document.body.classList.remove('authenticated');
+      const overlay = document.getElementById('loginOverlay');
+      overlay.classList.remove('hidden');
+      const errorEl = document.getElementById('loginError');
+      if (message) {
+        errorEl.textContent = message;
+        errorEl.style.display = 'block';
+      } else {
+        errorEl.textContent = '';
+        errorEl.style.display = 'none';
+      }
+    }
+
+    function sembunyikanLogin() {
+      document.getElementById('loginOverlay').classList.add('hidden');
+      document.body.classList.add('authenticated');
+    }
+
+    async function handleLoginSubmit(event) {
+      event.preventDefault();
+      const username = document.getElementById('loginUsername').value.trim();
+      const accessKey = document.getElementById('loginAccessKey').value;
+      const button = document.getElementById('loginSubmit');
+      const errorEl = document.getElementById('loginError');
+      if (!username || accessKey.length < 32) {
+        tampilkanLogin('Username dan access key minimal 32 karakter wajib diisi.');
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = 'MEMERIKSA...';
+      errorEl.style.display = 'none';
+      try {
+        const result = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username,
+            access_key: accessKey,
+            device_id: buatDeviceId(),
+            device_label: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'Browser'
+          })
+        });
+        simpanSesiLokal(result);
+        currentOperator = result.operator;
+        document.getElementById('loginAccessKey').value = '';
+        sembunyikanLogin();
+        await muatBootstrap();
+        updateSyncStatus(false, 'Terhubung ke Google Spreadsheet');
+        document.getElementById('operatorBadge').textContent = currentOperator.display_name || currentOperator.username;
+        if (uploadQueue.length) prosesAntreanBatch(false);
+      } catch (error) {
+        errorEl.textContent = error.message || 'Login gagal.';
+        errorEl.style.display = 'block';
+      } finally {
+        button.disabled = false;
+        button.textContent = 'MASUK';
+      }
+    }
+
+    async function pulihkanSesi() {
+      if (!bacaSesiLokal()) {
+        tampilkanLogin();
+        return false;
+      }
+      try {
+        const result = await apiFetch('/api/auth/me', { method: 'GET' });
+        currentOperator = result.operator;
+        sembunyikanLogin();
+        document.getElementById('operatorBadge').textContent = currentOperator.display_name || currentOperator.username;
+        await muatBootstrap();
+        updateSyncStatus(false, 'Terhubung ke Google Spreadsheet');
+        return true;
+      } catch (error) {
+        if (error.status !== 401) tampilkanLogin(error.message);
+        return false;
+      }
+    }
+
+    async function logoutOperator() {
+      if (uploadQueue.length > 0 || isSyncing) {
+        tampilkanStatus('error', 'Selesaikan antrean resi sebelum logout. Antrean: ' + uploadQueue.length);
+        return;
+      }
+      if (!sessionToken) { tampilkanLogin(); return; }
+      if (!confirm('Keluar dari akun Scanner SPX pada perangkat ini?')) return;
+      await hentikanKamera();
+      try { await apiFetch('/api/auth/logout', { method: 'POST', body: '{}' }); }
+      catch (e) { /* token lokal tetap dihapus untuk menutup akses pada perangkat ini */ }
+      hapusSesiLokal();
+      document.getElementById('kurirSelect').innerHTML = '<option value="">-- LOGIN KEMBALI --</option>';
+      document.getElementById('kurirSelect').style.display = 'none';
+      document.getElementById('kurirSkeleton').style.display = 'flex';
+      updateSyncStatus(false, 'Menunggu login...');
+      tampilkanLogin();
+    }
+
+    async function muatBootstrap() {
+      const skeleton = document.getElementById('kurirSkeleton');
+      const select = document.getElementById('kurirSelect');
+      skeleton.style.display = 'flex';
+      select.style.display = 'none';
+      try {
+        const res = await apiFetch('/api/bootstrap', { method: 'GET' });
+        if (!Array.isArray(res.data) || !res.data.length) throw new Error('Daftar kurir dari Spreadsheet kosong.');
+        sheetCounts = res.counts || {};
+        isiDropdownKurir(select, res.data);
+        if (currentOperator && currentOperator.role === 'OPERATOR') {
+          select.value = res.data[0];
+          select.disabled = true;
+        } else {
+          select.disabled = false;
+        }
+        bootstrapLoaded = true;
+        updateKurirCounterPill();
+      } catch (error) {
+        tampilkanStatus('error', 'Gagal memuat data Spreadsheet: ' + error.message);
+        throw error;
+      } finally {
+        skeleton.style.display = 'none';
+        select.style.display = 'block';
+      }
+    }
+
+    function simpanCadanganLokal() {
+      try { localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(uploadQueue)); }
+      catch (e) { tampilkanStatus('error', 'Penyimpanan antrean lokal gagal. Periksa ruang penyimpanan browser.'); }
+    }
+
+    function jadwalkanSimpanLokal() {
+      if (saveTimer) return;
+      saveTimer = setTimeout(() => { saveTimer = null; simpanCadanganLokal(); }, 300);
+    }
+
+    function buatItemRiwayat(itemId, resi, kurir, waktu) {
+      const item = document.createElement('div');
+      item.className = 'history-item';
+      item.id = itemId;
+      item.dataset.resi = resi;
+      item.dataset.kurir = kurir;
+      const kiri = document.createElement('div');
+      const elResi = document.createElement('div');
+      elResi.className = 'history-resi';
+      elResi.textContent = resi;
+      const elMeta = document.createElement('div');
+      elMeta.className = 'history-meta';
+      elMeta.appendChild(document.createTextNode('KURIR: '));
+      const elKurir = document.createElement('b');
+      elKurir.style.color = 'var(--orange-bright)';
+      elKurir.textContent = kurir;
+      elMeta.appendChild(elKurir);
+      elMeta.appendChild(document.createTextNode(' • ' + waktu));
+      kiri.appendChild(elResi);
+      kiri.appendChild(elMeta);
+      const kanan = document.createElement('div');
+      kanan.className = 'history-right';
+      const tag = document.createElement('span');
+      tag.className = 'tag-status tag-pending';
+      tag.id = 'status-' + itemId;
+      tag.textContent = 'MENUNGGU';
+      const btnDel = document.createElement('button');
+      btnDel.className = 'history-del-btn';
+      btnDel.type = 'button';
+      btnDel.title = 'Hapus dari antrean atau Spreadsheet';
+      btnDel.textContent = '🗑️';
+      btnDel.addEventListener('click', event => { event.stopPropagation(); hapusItemRiwayat(itemId); });
+      kanan.appendChild(tag);
+      kanan.appendChild(btnDel);
+      item.appendChild(kiri);
+      item.appendChild(kanan);
+      return item;
+    }
+
+    function hapusPlaceholderRiwayat() {
+      const placeholder = document.querySelector('#historyList .empty-placeholder');
+      if (placeholder) placeholder.remove();
+    }
+
+    function pulihkanCadanganLokal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || !parsed.length) return;
+        const list = document.getElementById('historyList');
+        hapusPlaceholderRiwayat();
+        parsed.forEach(item => {
+          if (!item || !item.resi || !item.kurir || !item.tanggalKirim) return;
+          item.retryCount = Number(item.retryCount) || 0;
+          item.id = item.id || ('restored-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+          uploadQueue.push(item);
+          localCache.add(item.kurir + '::' + item.resi);
+          const jam = (item.timestamp || '').split(' ')[1] || item.timestamp || '';
+          list.prepend(buatItemRiwayat(item.id, item.resi, item.kurir, jam));
+          totalScan++;
+        });
+        document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
+        updateQueueUI();
+        if (uploadQueue.length) tampilkanStatus('duplicate', '⏳ ' + uploadQueue.length + ' resi belum tersinkron. Login untuk melanjutkan pengiriman.');
+      } catch (e) {
+        tampilkanStatus('error', 'Cadangan antrean lokal tidak dapat dibaca. Jangan hapus data browser sebelum diperiksa.');
+      }
+    }
+
+    function pasangKunciBack() {
+      try { if (!(history.state && history.state.spxLock)) history.pushState({ spxLock: true }, '', location.href); } catch (e) {}
+    }
+
+    function aktifkanHardBlockNavigasi() {
+      pasangKunciBack();
+      window.addEventListener('popstate', function () {
+        if (uploadQueue.length > 0 || isSyncing) {
+          try { history.pushState({ spxLock: true }, '', location.href); } catch (e) {}
+          suaraErrorKeras();
+          if (navigator.vibrate) navigator.vibrate([150, 70, 150]);
+          triggerVisualFeedback('error', 'historyCard');
+          tampilkanStatus('error', '⛔ JANGAN KELUAR! Masih ada ' + uploadQueue.length + ' resi menunggu sinkronisasi.');
+          prosesAntreanBatch(false);
+        }
+      });
+      window.addEventListener('beforeunload', function (event) {
+        if (uploadQueue.length > 0 || isSyncing) {
+          simpanCadanganLokal();
+          event.preventDefault();
+          event.returnValue = 'Masih ada resi yang belum tersinkron!';
+          return event.returnValue;
+        }
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden' && uploadQueue.length) {
+          simpanCadanganLokal();
+          prosesAntreanBatch(true);
+        } else if (document.visibilityState === 'visible') {
+          if (isScanning) mintaWakeLock();
+          if (uploadQueue.length) prosesAntreanBatch(false);
+        }
+      });
+      window.addEventListener('pagehide', function () {
+        if (uploadQueue.length) { simpanCadanganLokal(); prosesAntreanBatch(true); }
+      });
+    }
+
+    async function mintaWakeLock() {
+      try {
+        if ('wakeLock' in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; });
+        }
+      } catch (e) {}
+    }
+
+    async function lepasWakeLock() {
+      try { if (wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) {}
+    }
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function formatWaktuScanLokal(dateObj) {
+      const pad = n => String(n).padStart(2, '0');
+      const year = dateObj.getFullYear(), month = pad(dateObj.getMonth() + 1), day = pad(dateObj.getDate());
+      const hour = pad(dateObj.getHours()), minute = pad(dateObj.getMinutes()), second = pad(dateObj.getSeconds());
+      return {
+        jamSingkat: `${hour}:${minute}:${second}`,
+        timestampLengkap: `${day}/${month}/${year} ${hour}:${minute}:${second}`
+      };
+    }
+
+    function triggerVisualFeedback(type, targetCardId) {
+      const card = document.getElementById(targetCardId || 'scannerCard');
+      if (!card) return;
+      card.classList.remove('feedback-success', 'feedback-error');
+      void card.offsetWidth;
+      card.classList.add(type === 'success' ? 'feedback-success' : 'feedback-error');
+      setTimeout(() => card.classList.remove('feedback-success', 'feedback-error'), 400);
+    }
+
+    function updateKurirCounterPill() {
+      const courier = document.getElementById('kurirSelect').value;
+      const pill = document.getElementById('kurirCounterPill');
+      if (!courier) { pill.textContent = 'KURIR: 0 RESI'; return; }
+      const count = Number(sheetCounts[courier] || 0);
+      const pending = uploadQueue.filter(item => item.kurir === courier).length;
+      pill.textContent = pending > 0 ? `${courier}: ${count} (+${pending} ANTRE)` : `${courier}: ${count} RESI`;
+    }
+
+    async function segarkanJumlahSheet() {
+      try {
+        const result = await apiFetch('/api/bootstrap', { method: 'GET' });
+        if (result.counts) sheetCounts = result.counts;
+        updateKurirCounterPill();
+      } catch (e) {}
+    }
+
+    async function onKurirChange() {
+      const select = document.getElementById('kurirSelect');
+      if (select.value) {
+        select.classList.remove('select-empty');
+        document.getElementById('statusBox').style.display = 'none';
+        updateKurirCounterPill();
+        await segarkanJumlahSheet();
+      } else {
+        select.classList.add('select-empty');
+        updateKurirCounterPill();
+      }
+    }
+
+    function updateTampilanTanggal(dateString) {
+      const button = document.getElementById('tanggalKirimBtn');
+      if (!button) return;
+      if (dateString && dateString.includes('-')) {
+        const parts = dateString.split('-');
+        button.textContent = `TANGGAL: ${parts[2]}/${parts[1]}/${parts[0]}`;
+      } else button.textContent = 'PILIH TANGGAL PENGIRIMAN';
+    }
+
+    function isiDropdownKurir(select, daftarKurir) {
+      select.innerHTML = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = '-- PILIH NAMA KURIR --';
+      select.appendChild(placeholder);
+      daftarKurir.forEach(kurir => {
+        const option = document.createElement('option');
+        option.value = kurir;
+        option.textContent = kurir;
+        select.appendChild(option);
+      });
+      select.classList.add('select-empty');
+    }
+
+    window.onload = async function () {
+      html5QrCode = new Html5Qrcode('reader');
+      aktifkanHardBlockNavigasi();
+      pulihkanCadanganLokal();
+      document.getElementById('loginForm').addEventListener('submit', handleLoginSubmit);
+
+      const dateInput = document.getElementById('tanggalKirim');
+      dateInput.value = '';
+      updateTampilanTanggal('');
+      dateInput.addEventListener('change', function () { updateTampilanTanggal(this.value); });
+      const dateButton = document.getElementById('tanggalKirimBtn');
+      dateButton.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (typeof dateInput.showPicker === 'function') {
+          try { dateInput.showPicker(); return; } catch (e) {}
+        }
+        dateInput.focus();
+        dateInput.click();
+      });
+
+      await pulihkanSesi();
+      setInterval(() => { if (sessionToken) prosesAntreanBatch(false); }, SYNC_INTERVAL_MS);
+      updateQueueUI();
+    };
+
+    async function onFpsChange() {
+      const newFps = Number(document.getElementById('fpsSelect').value);
+      if (![50, 5, 10, 15, 20].includes(newFps)) return;
+      selectedFps = newFps;
+      if (isScanning) {
+        if (isTorchOn) await setTorchState(false);
+        await html5QrCode.stop();
+        isScanning = false;
+        lepasWakeLock();
+        document.getElementById('reader-wrapper').classList.remove('cam-active');
+        document.getElementById('btnKamera').textContent = '📷';
+        document.getElementById('btnKamera').className = 'icon-corner-btn btn-cam-start';
+        document.getElementById('btnSenter').disabled = true;
+        await toggleKamera();
+      }
+    }
+
+    async function toggleKamera() {
+      initAudio();
+      if (!sessionToken || !currentOperator || !bootstrapLoaded) {
+        tampilkanLogin('Login dan pemuatan data kurir diperlukan sebelum scan.');
+        return;
+      }
+      const courier = document.getElementById('kurirSelect').value;
+      const date = document.getElementById('tanggalKirim').value.trim();
+      if (!isScanning && (!courier || !date)) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        if (!date) {
+          triggerVisualFeedback('error', 'tanggalKirimBtn');
+          tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
+        } else {
+          triggerVisualFeedback('error', 'kurirCard');
+          tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+        }
+        return;
+      }
+      const button = document.getElementById('btnKamera');
+      const torchButton = document.getElementById('btnSenter');
+      const wrapper = document.getElementById('reader-wrapper');
+      if (!isScanning) {
+        try {
+          await html5QrCode.start({ facingMode: 'environment' }, {
+            fps: selectedFps,
+            aspectRatio: 1.333334,
+            qrbox: (width, height) => ({ width: Math.floor(width * .94), height: Math.floor(height * .94) })
+          }, onScanSuccess, () => {});
+          isScanning = true;
+          mintaWakeLock();
+          wrapper.classList.add('cam-active');
+          button.textContent = '⏹';
+          button.className = 'icon-corner-btn btn-cam-stop';
+          torchButton.disabled = false;
+          document.getElementById('statusBox').style.display = 'none';
+        } catch (error) {
+          tampilkanStatus('error', 'KAMERA DITOLAK: ' + error);
+        }
+      } else {
+        if (isTorchOn) await setTorchState(false);
+        await html5QrCode.stop();
+        isScanning = false;
+        lepasWakeLock();
+        wrapper.classList.remove('cam-active');
+        button.textContent = '📷';
+        button.className = 'icon-corner-btn btn-cam-start';
+        torchButton.disabled = true;
+      }
+    }
+
+    async function toggleSenter() {
+      if (!isScanning) return;
+      await setTorchState(!isTorchOn);
+    }
+
+    async function setTorchState(state) {
+      const button = document.getElementById('btnSenter');
+      try {
+        await html5QrCode.applyVideoConstraints({ advanced: [{ torch: state }] });
+        isTorchOn = state;
+        button.className = isTorchOn ? 'icon-corner-btn btn-torch-on' : 'icon-corner-btn btn-torch-off';
+      } catch (error) {
+        tampilkanStatus('error', 'SENTER TIDAK DIDUKUNG PERANGKAT INI.');
+      }
+    }
+
+    function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (decodedText === lastScannedCode && now - lastScannedTime < DEBOUNCE_SCAN_MS) return;
+      lastScannedCode = decodedText;
+      lastScannedTime = now;
+      masukkanKeAntrean(decodedText);
+    }
+
+    function kirimManual() {
+      initAudio();
+      const input = document.getElementById('manualInput');
+      const date = document.getElementById('tanggalKirim').value.trim();
+      const courier = document.getElementById('kurirSelect').value;
+      if (!input.value.trim()) {
+        suaraErrorKeras();
+        triggerVisualFeedback('error', 'manualCard');
+        tampilkanStatus('error', 'Masukkan nomor resi terlebih dahulu.');
+        return;
+      }
+      if (!date || !courier) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+        if (!date) {
+          triggerVisualFeedback('error', 'tanggalKirimBtn');
+          tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
+        } else {
+          triggerVisualFeedback('error', 'kurirCard');
+          tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+        }
+        return;
+      }
+      masukkanKeAntrean(input.value.trim());
+      input.value = '';
+    }
+
+    function masukkanKeAntrean(nomorResi) {
+      if (!sessionToken || !currentOperator || !bootstrapLoaded) {
+        tampilkanLogin('Login diperlukan untuk menambahkan resi ke antrean.');
+        return;
+      }
+      const courier = document.getElementById('kurirSelect').value;
+      const date = document.getElementById('tanggalKirim').value.trim();
+      const resi = String(nomorResi).trim().toUpperCase();
+      if (!courier || !date) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+        if (!date) {
+          triggerVisualFeedback('error', 'tanggalKirimBtn');
+          tampilkanStatus('error', '⚠️ PILIH TANGGAL PENGIRIMAN TERLEBIH DAHULU!');
+        } else {
+          triggerVisualFeedback('error', 'kurirCard');
+          tampilkanStatus('error', '⚠️ PILIH NAMA KURIR TERLEBIH DAHULU!');
+        }
+        return;
+      }
+      if (!RESI_REGEX.test(resi)) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+        triggerVisualFeedback('error', 'scannerCard');
+        tampilkanStatus('error', '⛔ DITOLAK: format resi harus diawali SPXID06 atau ID dan berisi karakter valid.');
+        return;
+      }
+      const cacheKey = courier + '::' + resi;
+      if (localCache.has(cacheKey)) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+        triggerVisualFeedback('error', 'scannerCard');
+        tampilkanStatus('duplicate', '⚠️ DUPLIKAT LOKAL: ' + resi + ' sedang berada di antrean!');
+        return;
+      }
+      localCache.add(cacheKey);
+      suaraSuksesKeras();
+      if (navigator.vibrate) navigator.vibrate(90);
+      triggerVisualFeedback('success', 'scannerCard');
+
+      const waktu = formatWaktuScanLokal(new Date());
+      const itemId = 'item-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      uploadQueue.push({
+        id: itemId,
+        kurir: courier,
+        resi,
+        timestamp: waktu.timestampLengkap,
+        tanggalKirim: date,
+        cekDuplikat: true,
+        retryCount: 0
+      });
+      jadwalkanSimpanLokal();
+      updateQueueUI();
+      updateKurirCounterPill();
+      tampilkanStatus('success', '⚡ MASUK ANTREAN: ' + resi);
+      tambahKeRiwayat(itemId, resi, courier, waktu.jamSingkat);
+      prosesAntreanBatch(false);
+    }
+
+    function paksaKirimSekarang() {
+      if (!sessionToken) { tampilkanLogin('Login diperlukan untuk mengirim antrean.'); return; }
+      if (!uploadQueue.length) {
+        tampilkanStatus('success', '✅ Semua data sudah tersinkron ke Google Spreadsheet.');
+        return;
+      }
+      if (!isSyncing) prosesAntreanBatch(false);
+    }
+
+    async function prosesAntreanBatch(useKeepalive) {
+      if (!sessionToken || isSyncing || uploadQueue.length === 0) return;
+      isSyncing = true;
+      const batch = uploadQueue.slice(0, BATCH_SIZE);
+      if (!useKeepalive) updateSyncStatus(true, 'Mengirim ' + batch.length + ' resi ke Spreadsheet...');
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      try {
+        const result = await apiFetch('/api/scans/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: batch }),
+          signal: controller.signal,
+          keepalive: Boolean(useKeepalive)
+        });
+        clearTimeout(timeoutId);
+        if (result.status !== 'success' || !Array.isArray(result.results)) throw new Error('Format respons penyimpanan tidak sesuai.');
+        if (result.updatedCounts) Object.assign(sheetCounts, result.updatedCounts);
+
+        const completedIds = new Set();
+        result.results.forEach((outcome, index) => {
+          const item = batch[index];
+          if (!item || !outcome) return;
+          const badge = document.getElementById('status-' + item.id);
+          const card = document.getElementById(item.id);
+          if (outcome.status === 'success') {
+            completedIds.add(item.id);
+            if (badge) { badge.className = 'tag-status tag-ok'; badge.textContent = 'TERSIMPAN #' + outcome.no; }
+            if (card) card.classList.add('synced');
+          } else if (outcome.status === 'duplicate') {
+            completedIds.add(item.id);
+            if (badge) { badge.className = 'tag-status tag-dup'; badge.textContent = 'DUPLIKAT SHEET'; }
+            if (card) card.classList.add('dup');
+          } else if (outcome.status === 'error') {
+            completedIds.add(item.id);
+            if (badge) { badge.className = 'tag-status tag-dup'; badge.textContent = 'DITOLAK'; }
+            if (card) card.classList.add('dup');
+            tampilkanStatus('error', 'Ditolak (' + item.resi + '): ' + (outcome.message || 'Validasi gagal'));
+          }
+        });
+
+        if (completedIds.size) {
+          uploadQueue = uploadQueue.filter(item => !completedIds.has(item.id));
+          completedIds.forEach(id => {
+            const item = batch.find(row => row.id === id);
+            if (item) localCache.delete(item.kurir + '::' + item.resi);
+          });
+          simpanCadanganLokal();
+        }
+        updateKurirCounterPill();
+        if (uploadQueue.length) updateSyncStatus(true, uploadQueue.length + ' resi menunggu sinkronisasi...');
+        else {
+          updateSyncStatus(false, 'Semua data tersinkron ke Spreadsheet');
+          pasangKunciBack();
+        }
+      } catch (error) {
+        clearTimeout(timeoutId);
+        if (error.status === 401 || !sessionToken) {
+          simpanCadanganLokal();
+          updateSyncStatus(true, 'Login diperlukan; antrean tetap tersimpan');
+        } else {
+          batch.forEach(item => {
+            item.retryCount = (item.retryCount || 0) + 1;
+            const badge = document.getElementById('status-' + item.id);
+            if (badge) {
+              badge.className = 'tag-status tag-pending';
+              badge.textContent = 'ULANG (' + item.retryCount + ')';
+            }
+          });
+          simpanCadanganLokal();
+          if (!useKeepalive) {
+            const reason = error.name === 'AbortError' ? 'Timeout jaringan' : (error.message || 'Koneksi terputus');
+            updateSyncStatus(true, reason + '. Antrean aman, mencoba ulang...');
+          }
+        }
+      } finally {
+        isSyncing = false;
+        updateQueueUI();
+      }
+    }
+
+    function bukaModalArsip() {
+      if (!currentOperator || currentOperator.role !== 'ADMIN') {
+        suaraErrorKeras();
+        tampilkanStatus('error', '⛔ Hanya ADMIN yang boleh mengarsipkan 32 sheet kurir.');
+        return;
+      }
+      if (isSyncing || uploadQueue.length > 0) {
+        suaraErrorKeras();
+        triggerVisualFeedback('error', 'historyCard');
+        tampilkanStatus('error', '⛔ Tunggu sampai ' + uploadQueue.length + ' antrean resi tersinkron terlebih dahulu.');
+        return;
+      }
+      document.getElementById('archivePassInput').value = '';
+      document.getElementById('archiveModal').classList.add('open');
+      setTimeout(() => document.getElementById('archivePassInput').focus(), 100);
+    }
+
+    function tutupModalArsip() {
+      document.getElementById('archiveModal').classList.remove('open');
+    }
+
+    async function prosesArsipData() {
+      const confirmation = document.getElementById('archivePassInput').value.trim().toUpperCase();
+      if (confirmation !== 'ARSIPKAN') {
+        tampilkanStatus('error', 'Ketik ARSIPKAN dengan benar untuk melanjutkan.');
+        return;
+      }
+      if (currentOperator?.role !== 'ADMIN') {
+        tampilkanStatus('error', 'Akses admin diperlukan.');
+        return;
+      }
+      if (uploadQueue.length || isSyncing) {
+        tampilkanStatus('error', 'Masih ada antrean resi. Arsip dibatalkan.');
+        return;
+      }
+      tutupModalArsip();
+      updateSyncStatus(true, 'Mengarsipkan data ke Resi History...');
+      tampilkanStatus('duplicate', '⏳ Memindahkan data ke Resi History...');
+      try {
+        const result = await apiFetch('/api/admin/archive', {
+          method: 'POST',
+          body: JSON.stringify({ confirmation: 'ARSIPKAN' })
+        });
+        if (result.status !== 'success') throw new Error(result.message || 'Arsip gagal.');
+        localCache.clear();
+        Object.keys(sheetCounts).forEach(key => { sheetCounts[key] = 0; });
+        updateKurirCounterPill();
+        suaraSuksesKeras();
+        triggerVisualFeedback('success', 'kurirCard');
+        updateSyncStatus(false, 'Arsip selesai');
+        tampilkanStatus('success', '✅ ' + result.message);
+      } catch (error) {
+        suaraErrorKeras();
+        triggerVisualFeedback('error', 'kurirCard');
+        updateSyncStatus(false, 'Arsip gagal');
+        tampilkanStatus('error', '❌ ' + error.message);
+      }
+    }
+
+    function updateQueueUI() {
+      const element = document.getElementById('queueCount');
+      element.textContent = 'Antrean: ' + uploadQueue.length;
+      if (uploadQueue.length) element.classList.add('pending');
+      else element.classList.remove('pending');
+    }
+
+    function updateSyncStatus(isBusy, text) {
+      const dot = document.getElementById('syncDot');
+      dot.className = isBusy ? 'sync-dot busy' : 'sync-dot';
+      document.getElementById('syncText').textContent = text;
+    }
+
+    function tampilkanStatus(type, message) {
+      const box = document.getElementById('statusBox');
+      box.className = '';
+      void box.offsetWidth;
+      box.className = 'status-' + type;
+      box.textContent = message;
+    }
+
+    function tambahKeRiwayat(itemId, resi, kurir, waktu) {
+      totalScan++;
+      document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
+      const list = document.getElementById('historyList');
+      hapusPlaceholderRiwayat();
+      list.prepend(buatItemRiwayat(itemId, resi, kurir, waktu));
+      while (list.children.length > MAX_HISTORY_ITEMS) list.removeChild(list.lastElementChild);
+    }
+
+    function hapusCardRiwayat(cardEl) {
+      if (!cardEl) return;
+      cardEl.remove();
+      if (totalScan > 0) totalScan--;
+      document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
+      const list = document.getElementById('historyList');
+      if (list && list.children.length === 0) {
+        list.innerHTML = '<div class="empty-placeholder" style="text-align:center;color:var(--text-sub);font-size:11px;padding:28px 10px;opacity:.6">NO DATA RECORDED</div>';
+      }
+    }
+
+    async function hapusItemRiwayat(itemId) {
+      const card = document.getElementById(itemId);
+      if (!card) return;
+      const resi = card.dataset.resi;
+      const courier = card.dataset.kurir;
+      const queueIndex = uploadQueue.findIndex(item => item.id === itemId);
+      if (queueIndex !== -1) {
+        const item = uploadQueue[queueIndex];
+        uploadQueue.splice(queueIndex, 1);
+        localCache.delete(item.kurir + '::' + item.resi);
+        simpanCadanganLokal();
+        updateQueueUI();
+        updateKurirCounterPill();
+        hapusCardRiwayat(card);
+        tampilkanStatus('duplicate', '🗑️ Antrean dibatalkan. Resi dapat dipindai ulang.');
+        return;
+      }
+      if (!resi || !courier) {
+        tampilkanStatus('error', 'Data resi atau kurir tidak ditemukan.');
+        return;
+      }
+      if (!confirm('Hapus resi ' + resi + ' dari Google Spreadsheet?')) return;
+      tampilkanStatus('duplicate', '⏳ Menghapus resi dari Spreadsheet...');
+      try {
+        const result = await apiFetch('/api/scans/delete', {
+          method: 'POST',
+          body: JSON.stringify({ resi, kurir: courier })
+        });
+        if (result.status !== 'success') throw new Error(result.message || 'Penghapusan gagal.');
+        if (result.updatedCounts) Object.assign(sheetCounts, result.updatedCounts);
+        hapusCardRiwayat(card);
+        suaraSuksesKeras();
+        if (navigator.vibrate) navigator.vibrate(90);
+        updateKurirCounterPill();
+        tampilkanStatus('success', '🗑️ ' + result.message);
+      } catch (error) {
+        suaraErrorKeras();
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+        tampilkanStatus('error', '❌ Resi tidak dihapus: ' + error.message);
+      }
+    }
+
+    function suaraSuksesKeras() {
+      try {
+        initAudio();
+        const now = audioCtx.currentTime;
+        const compressor = audioCtx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-10, now);
+        compressor.knee.setValueAtTime(0, now);
+        compressor.ratio.setValueAtTime(20, now);
+        compressor.attack.setValueAtTime(0, now);
+        compressor.release.setValueAtTime(.1, now);
+        compressor.connect(audioCtx.destination);
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(1, now);
+        gain.connect(compressor);
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(1500, now);
+        osc1.frequency.setValueAtTime(2400, now + .08);
+        osc1.connect(gain);
+        const osc2 = audioCtx.createOscillator();
+        osc2.type = 'square';
+        osc2.frequency.setValueAtTime(3000, now);
+        osc2.frequency.setValueAtTime(3600, now + .08);
+        osc2.connect(gain);
+        osc1.start(now); osc2.start(now);
+        osc1.stop(now + .18); osc2.stop(now + .18);
+      } catch (e) {}
+    }
+
+    function suaraErrorKeras() {
+      try {
+        initAudio();
+        const now = audioCtx.currentTime;
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(1, now);
+        gain.connect(audioCtx.destination);
+        const osc = audioCtx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.setValueAtTime(220, now + .18);
+        gain.gain.setValueAtTime(1, now);
+        gain.gain.setValueAtTime(0, now + .14);
+        gain.gain.setValueAtTime(1, now + .18);
+        osc.connect(gain);
+        osc.start(now);
+        osc.stop(now + .36);
+      } catch (e) {}
+    }
+  </script>
+</body>
+</html>
