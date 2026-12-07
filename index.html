@@ -177,6 +177,15 @@
       return base + path;
     }
 
+    function buatTokenAksesScan() {
+      if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+        throw new Error('Browser tidak mendukung token acak aman. Gunakan browser terbaru melalui HTTPS.');
+      }
+      const bytes = new Uint8Array(32);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+
     async function apiFetch(path, options = {}) {
       const headers = new Headers(options.headers || {});
       if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
@@ -307,12 +316,20 @@
           if (!item || !item.resi || !item.kurir || !item.tanggalKirim) return;
           item.retryCount = Number(item.retryCount) || 0;
           item.id = item.id || ('restored-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+          if (!/^[a-f0-9]{64}$/i.test(String(item.capability_token || ''))) {
+            item.capability_token = buatTokenAksesScan();
+            // Re-submit idempotently so Worker can bind a token to a legacy D1 row.
+            item.jobId = null;
+            item.serverStatus = null;
+          }
           uploadQueue.push(item);
           localCache.add(item.kurir + '::' + item.resi);
           const jam = (item.timestamp || '').split(' ')[1] || item.timestamp || '';
           list.prepend(buatItemRiwayat(item.id, item.resi, item.kurir, jam));
           totalScan++;
         });
+        // localStorage write is synchronous: persist restored tokens before any retry request.
+        simpanCadanganLokal();
         document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
         updateQueueUI();
         if (uploadQueue.length) tampilkanStatus('duplicate', '⏳ ' + uploadQueue.length + ' resi belum tersinkron. Koneksi pulih, sistem akan mengirim ulang otomatis.');
@@ -654,6 +671,14 @@
         tampilkanStatus('duplicate', '⚠️ DUPLIKAT LOKAL: ' + resi + ' sedang berada di antrean!');
         return;
       }
+      let capabilityToken;
+      try {
+        capabilityToken = buatTokenAksesScan();
+      } catch (error) {
+        suaraErrorKeras();
+        tampilkanStatus('error', error.message || 'Token akses scan gagal dibuat.');
+        return;
+      }
       localCache.add(cacheKey);
       suaraSuksesKeras();
       if (navigator.vibrate) navigator.vibrate(90);
@@ -665,6 +690,7 @@
       uploadQueue.push({
         id: itemId,
         request_id: itemId,
+        capability_token: capabilityToken,
         jobId: null,
         serverStatus: null,
         kurir: courier,
@@ -680,6 +706,8 @@
       updateKurirCounterPill();
       tampilkanStatus('success', '⚡ MASUK ANTREAN: ' + resi);
       tambahKeRiwayat(itemId, resi, courier, waktu.jamSingkat);
+      // localStorage write is synchronous; persist the token before the first API request.
+      simpanCadanganLokal();
       prosesAntreanBatch(false);
     }
 
@@ -778,7 +806,10 @@
         if (toPoll.length) {
           const statusResult = await apiFetch('/api/scans/status', {
             method: 'POST',
-            body: JSON.stringify({ request_ids: toPoll.map(item => item.request_id || item.id) }),
+            body: JSON.stringify({ items: toPoll.map(item => ({
+              request_id: item.request_id || item.id,
+              capability_token: item.capability_token
+            })) }),
             signal: controller.signal,
             keepalive: Boolean(useKeepalive)
           });
@@ -896,7 +927,10 @@
         try {
           const cancelResult = await apiFetch('/api/scans/cancel', {
             method: 'POST',
-            body: JSON.stringify({ request_id: item.request_id || item.id })
+            body: JSON.stringify({
+              request_id: item.request_id || item.id,
+              capability_token: item.capability_token
+            })
           });
           if (!cancelResult.cancelled && cancelResult.status !== 'DELETED') {
             tampilkanStatus('error', cancelResult.message || 'Pekerjaan sudah diproses dan tidak dapat dibatalkan dari antrean.');
