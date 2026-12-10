@@ -80,6 +80,15 @@
     .modal-pass{width:100%;padding:10px;border-radius:10px;border:1px solid var(--orange-neon);background:#000;color:#fff;font-size:16px;font-weight:800;text-align:center;letter-spacing:2px;margin-bottom:12px;outline:none}
     .modal-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}.modal-btns button{padding:10px;border:none;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer}
     .btn-modal-cancel{background:#27272a;color:#d4d4d8}.btn-modal-ok{background:linear-gradient(135deg,#ff7b00,#ff3d00);color:#fff}
+    .date-conflict-box{max-width:360px;border-color:#f59e0b;box-shadow:0 18px 60px rgba(0,0,0,.65)}
+    .date-conflict-icon{font-size:30px;margin-bottom:5px}
+    .date-conflict-data{display:grid;gap:8px;margin:12px 0;text-align:left}
+    .date-conflict-date{background:#2a1d10;border:1px solid rgba(245,158,11,.35);border-radius:10px;padding:10px 12px}
+    .date-conflict-label{font-size:10px;font-weight:800;letter-spacing:.5px;color:#fbbf24}
+    .date-conflict-value{font-size:19px;font-weight:900;color:#fff;margin-top:3px}
+    .date-conflict-note{font-size:11px;line-height:1.45;color:#fcd9a5;margin:10px 0 14px}
+    .date-conflict-buttons{grid-template-columns:1fr;}
+    .date-conflict-buttons button{min-height:42px}
   </style>
 </head>
 <body>
@@ -119,6 +128,31 @@
     </div>
 
     <div id="statusBox"></div>
+
+    <div class="modal-backdrop" id="dateConflictModal" role="dialog" aria-modal="true" aria-labelledby="dateConflictTitle">
+      <div class="modal-box date-conflict-box">
+        <div class="date-conflict-icon">⚠️</div>
+        <div class="modal-title" id="dateConflictTitle">KONFIRMASI TANGGAL PENGIRIMAN</div>
+        <div class="modal-desc" id="dateConflictDescription">Nomor resi sudah tercatat untuk kurir yang sama dengan tanggal berbeda.</div>
+        <div class="date-conflict-data">
+          <div class="date-conflict-date">
+            <div class="date-conflict-label">TANGGAL YANG SUDAH TERCATAT</div>
+            <div class="date-conflict-value" id="dateConflictExistingDate">-</div>
+          </div>
+          <div class="date-conflict-date">
+            <div class="date-conflict-label">TANGGAL YANG SEDANG DIPILIH</div>
+            <div class="date-conflict-value" id="dateConflictSelectedDate">-</div>
+          </div>
+        </div>
+        <div class="modal-desc" id="dateConflictMeta">-</div>
+        <div class="date-conflict-note" id="dateConflictNote"></div>
+        <div class="modal-btns date-conflict-buttons">
+          <button type="button" class="btn-modal-cancel" id="btnDateKeepExisting">GUNAKAN TANGGAL LAMA</button>
+          <button type="button" class="btn-modal-ok" id="btnDateUseSelected">KOREKSI KE TANGGAL PILIHAN</button>
+        </div>
+      </div>
+    </div>
+
     <div class="card scanner-card" id="scannerCard">
       <div id="reader-wrapper"><div class="cam-corners"><span></span><span></span><span></span><span></span></div><div id="reader"></div></div>
     </div>
@@ -143,6 +177,7 @@
     // Contoh format: https://spx-scanner-api-test.SUBDOMAIN.workers.dev
     const API_BASE_URL = 'https://spx-scanner-api-test.hafidtejakusuma.workers.dev';
     const STORAGE_QUEUE_KEY = 'spx_pending_queue_backup_v1';
+    const STORAGE_OWNED_SCANS_KEY = 'spx_owned_scans_v1';
 
     const SYNC_INTERVAL_MS = 1500;
     const RETRY_BASE_DELAY_MS = 1500;
@@ -166,8 +201,12 @@
     let audioCtx = null;
     let saveTimer = null;
     let uploadQueue = [];
+    let ownedScans = [];
     let isSyncing = false;
     let bootstrapLoaded = false;
+    let pendingDateConflicts = [];
+    let activeDateConflict = null;
+    let isCorrectingDate = false;
 
     const localCache = new Set();
 
@@ -263,6 +302,83 @@
       saveTimer = setTimeout(() => { saveTimer = null; simpanCadanganLokal(); }, 300);
     }
 
+    function simpanRiwayatPemilikLokal() {
+      try {
+        localStorage.setItem(STORAGE_OWNED_SCANS_KEY, JSON.stringify(ownedScans));
+      } catch (error) {
+        tampilkanStatus('error', 'Penyimpanan akses hapus lokal gagal. Jangan hapus data browser sebelum sinkronisasi selesai.');
+      }
+    }
+
+    function simpanResiMilikPerangkat(item) {
+      if (!item || !item.resi || !item.kurir) return;
+      const requestId = String(item.request_id || item.id || '').trim();
+      const token = String(item.capability_token || '').trim().toLowerCase();
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(requestId) || !/^[a-f0-9]{64}$/.test(token)) return;
+
+      const record = {
+        id: String(item.id || requestId),
+        request_id: requestId,
+        capability_token: token,
+        resi: String(item.resi).trim().toUpperCase(),
+        kurir: String(item.kurir).trim(),
+        timestamp: String(item.timestamp || ''),
+        delivery_date: String(item.tanggalKirim || item.delivery_date || ''),
+        serverStatus: 'SAVED'
+      };
+      ownedScans = ownedScans.filter(saved => saved && saved.request_id !== requestId);
+      ownedScans.unshift(record);
+      if (ownedScans.length > MAX_HISTORY_ITEMS) ownedScans.length = MAX_HISTORY_ITEMS;
+      simpanRiwayatPemilikLokal();
+    }
+
+    function hapusResiMilikPerangkat(itemId) {
+      const before = ownedScans.length;
+      ownedScans = ownedScans.filter(saved => saved && saved.id !== itemId);
+      if (ownedScans.length !== before) simpanRiwayatPemilikLokal();
+    }
+
+    function pulihkanRiwayatPemilikLokal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_OWNED_SCANS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return;
+
+        ownedScans = parsed.filter(item => {
+          if (!item || !item.resi || !item.kurir) return false;
+          const requestId = String(item.request_id || item.id || '').trim();
+          const token = String(item.capability_token || '').trim();
+          return /^[A-Za-z0-9._:-]{8,128}$/.test(requestId) && /^[a-f0-9]{64}$/i.test(token);
+        }).slice(0, MAX_HISTORY_ITEMS);
+
+        const list = document.getElementById('historyList');
+        if (!list || !ownedScans.length) return;
+        hapusPlaceholderRiwayat();
+
+        // Reverse before prepend so the newest saved scan remains at the top.
+        ownedScans.slice().reverse().forEach(saved => {
+          if (document.getElementById(saved.id)) return;
+          const jam = (saved.timestamp || '').split(' ')[1] || saved.timestamp || '';
+          const card = buatItemRiwayat(saved.id, saved.resi, saved.kurir, jam);
+          card.dataset.serverStatus = 'SAVED';
+          card.classList.add('synced');
+          list.prepend(card);
+          const badge = document.getElementById('status-' + saved.id);
+          if (badge) {
+            badge.className = 'tag-status tag-ok';
+            badge.textContent = 'TERSIMPAN';
+          }
+          totalScan++;
+        });
+        while (list.children.length > MAX_HISTORY_ITEMS) list.removeChild(list.lastElementChild);
+        document.getElementById('scanCounter').textContent = totalScan + ' SCAN';
+        simpanRiwayatPemilikLokal();
+      } catch (error) {
+        tampilkanStatus('error', 'Riwayat resi tersimpan di perangkat tidak dapat dipulihkan: ' + (error.message || 'data lokal tidak valid'));
+      }
+    }
+
     function buatItemRiwayat(itemId, resi, kurir, waktu) {
       const item = document.createElement('div');
       item.className = 'history-item';
@@ -329,7 +445,10 @@
           localCache.add(item.kurir + '::' + item.resi);
           const jam = (item.timestamp || '').split(' ')[1] || item.timestamp || '';
           list.prepend(buatItemRiwayat(item.id, item.resi, item.kurir, jam));
-          if (item.localError) {
+          if (item.dateConflictDetails) {
+            daftarkanKonflikTanggal(item, item.dateConflictDetails);
+            tampilkanStatusPekerjaan(item, 'DATE_CONFLICT', item.dateConflictDetails);
+          } else if (item.localError) {
             tampilkanStatusPekerjaan(item, 'ERROR', { message: item.localError });
           } else if (item.serverStatus) {
             tampilkanStatusPekerjaan(item, item.serverStatus, { last_error: item.last_error || null });
@@ -450,16 +569,20 @@
 
     function updateKurirCounterPill() {
       const courier = document.getElementById('kurirSelect').value;
+      const date = document.getElementById('tanggalKirim').value.trim();
       const pill = document.getElementById('kurirCounterPill');
       if (!courier) { pill.textContent = 'KURIR: 0 RESI'; return; }
+      if (!date) { pill.textContent = `${courier}: PILIH TANGGAL`; return; }
       const count = Number(sheetCounts[courier] || 0);
-      const pending = uploadQueue.filter(item => item.kurir === courier).length;
+      const pending = uploadQueue.filter(item => item.kurir === courier && item.tanggalKirim === date).length;
       pill.textContent = pending > 0 ? `${courier}: ${count} (+${pending} ANTRE)` : `${courier}: ${count} RESI`;
     }
 
     async function segarkanJumlahSheet() {
       try {
-        const result = await apiFetch('/api/bootstrap', { method: 'GET' });
+        const date = document.getElementById('tanggalKirim').value.trim();
+        const query = date ? '?delivery_date=' + encodeURIComponent(date) : '';
+        const result = await apiFetch('/api/bootstrap' + query, { method: 'GET' });
         if (result.counts) sheetCounts = result.counts;
         updateKurirCounterPill();
       } catch (e) {}
@@ -487,6 +610,13 @@
       } else button.textContent = 'PILIH TANGGAL PENGIRIMAN';
     }
 
+    async function onTanggalKirimChange() {
+      const date = document.getElementById('tanggalKirim').value.trim();
+      updateTampilanTanggal(date);
+      updateKurirCounterPill();
+      await segarkanJumlahSheet();
+    }
+
     function isiDropdownKurir(select, daftarKurir) {
       select.innerHTML = '';
       const placeholder = document.createElement('option');
@@ -506,11 +636,14 @@
       html5QrCode = new Html5Qrcode('reader');
       aktifkanHardBlockNavigasi();
       pulihkanCadanganLokal();
+      pulihkanRiwayatPemilikLokal();
 
       const dateInput = document.getElementById('tanggalKirim');
       dateInput.value = '';
       updateTampilanTanggal('');
-      dateInput.addEventListener('change', function () { updateTampilanTanggal(this.value); });
+      dateInput.addEventListener('change', onTanggalKirimChange);
+      document.getElementById('btnDateKeepExisting').addEventListener('click', () => selesaikanPilihanTanggalLama());
+      document.getElementById('btnDateUseSelected').addEventListener('click', () => koreksiKeTanggalPilihan());
       const dateButton = document.getElementById('tanggalKirimBtn');
       dateButton.addEventListener('click', function (event) {
         event.preventDefault();
@@ -526,6 +659,7 @@
         await muatBootstrap();
         updateSyncStatus(false, 'Cloudflare siap');
         if (uploadQueue.length) prosesAntreanBatch(false);
+        if (pendingDateConflicts.length) setTimeout(tampilkanKonflikTanggalBerikutnya, 0);
       } catch (error) {
         updateSyncStatus(true, 'Gagal memuat daftar kurir');
       }
@@ -744,6 +878,10 @@
     }
 
     function paksaKirimSekarang() {
+      if (activeDateConflict || pendingDateConflicts.length) {
+        tampilkanStatus('duplicate', 'Selesaikan konfirmasi tanggal yang sedang muncul terlebih dahulu.');
+        return;
+      }
       if (!uploadQueue.length) {
         tampilkanStatus('success', '✅ Semua resi sudah tercatat di Cloudflare D1.');
         return;
@@ -758,6 +896,158 @@
         if (blockedItems.length) simpanCadanganLokal();
         nextSyncAllowedAt = 0;
         prosesAntreanBatch(false);
+      }
+    }
+
+    function formatTanggalIndonesia(isoDate) {
+      const parts = String(isoDate || '').split('-');
+      return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : '-';
+    }
+
+    function daftarkanKonflikTanggal(item, detail) {
+      if (!item || !detail) return;
+      item.dateConflictDetails = {
+        existing_request_id: String(detail.existing_request_id || item.dateConflictDetails?.existing_request_id || ''),
+        existing_job_id: String(detail.existing_job_id || detail.job_id || item.dateConflictDetails?.existing_job_id || ''),
+        existing_delivery_date: String(detail.existing_delivery_date || item.dateConflictDetails?.existing_delivery_date || ''),
+        selected_delivery_date: String(detail.selected_delivery_date || item.tanggalKirim || ''),
+        existing_status: String(detail.existing_status || item.dateConflictDetails?.existing_status || ''),
+        can_correct_date: Boolean(detail.can_correct_date)
+      };
+      item.localError = 'Menunggu konfirmasi tanggal pengiriman.';
+      item.serverStatus = 'DATE_CONFLICT';
+      const alreadyQueued = pendingDateConflicts.some(row => row && row.item && row.item.id === item.id);
+      const alreadyActive = activeDateConflict && activeDateConflict.item && activeDateConflict.item.id === item.id;
+      if (!alreadyQueued && !alreadyActive) pendingDateConflicts.push({ item, detail: item.dateConflictDetails });
+    }
+
+    async function tampilkanKonflikTanggalBerikutnya() {
+      if (activeDateConflict || !pendingDateConflicts.length) return;
+      const next = pendingDateConflicts.shift();
+      if (!next || !next.item || !uploadQueue.some(row => row.id === next.item.id)) {
+        setTimeout(tampilkanKonflikTanggalBerikutnya, 0);
+        return;
+      }
+      if (isScanning) await hentikanKamera();
+      activeDateConflict = next;
+      const item = next.item;
+      const detail = next.detail || item.dateConflictDetails || {};
+      document.getElementById('dateConflictExistingDate').textContent = formatTanggalIndonesia(detail.existing_delivery_date);
+      document.getElementById('dateConflictSelectedDate').textContent = formatTanggalIndonesia(detail.selected_delivery_date || item.tanggalKirim);
+      document.getElementById('dateConflictMeta').textContent = `${item.kurir} • ${item.resi} • Status data lama: ${detail.existing_status || 'TIDAK DIKETAHUI'}`;
+
+      const owner = ownedScans.find(saved => saved && saved.request_id === detail.existing_request_id &&
+        String(saved.resi || '').toUpperCase() === String(item.resi || '').toUpperCase() &&
+        String(saved.kurir || '').toUpperCase() === String(item.kurir || '').toUpperCase());
+      const note = document.getElementById('dateConflictNote');
+      const correctButton = document.getElementById('btnDateUseSelected');
+      const hasCorrectionJobId = /^[A-Za-z0-9._:-]{8,128}$/.test(String(detail.existing_job_id || detail.job_id || '').trim());
+      if (!detail.can_correct_date || String(detail.existing_status).toUpperCase() !== 'SAVED' || !hasCorrectionJobId) {
+        correctButton.style.display = 'none';
+        note.textContent = !hasCorrectionJobId
+          ? 'Identitas record resi belum tersedia. Muat ulang Scanner dan pindai ulang resi untuk memperoleh detail koreksi terbaru.'
+          : `Tanggal belum dapat dikoreksi karena pekerjaan lama berstatus ${detail.existing_status || 'tidak diketahui'}. Pilih tanggal lama atau tunggu sampai pekerjaan selesai.`;
+      } else {
+        correctButton.style.display = 'block';
+        note.textContent = owner
+          ? 'Perangkat ini memiliki token akses untuk resi yang sudah tercatat. Koreksi akan mengubah tanggal pada satu record yang sama.'
+          : 'Token akses resi asli tidak ditemukan di perangkat ini. Koreksi tetap bisa dilakukan dengan Token Admin.';
+      }
+      correctButton.disabled = false;
+      document.getElementById('btnDateKeepExisting').disabled = false;
+      document.getElementById('dateConflictModal').classList.add('open');
+      document.getElementById('btnDateKeepExisting').focus();
+    }
+
+    function selesaikanKonflikTanggalTanpaPerubahan(message) {
+      const conflict = activeDateConflict;
+      if (!conflict || !conflict.item) return;
+      const item = conflict.item;
+      uploadQueue = uploadQueue.filter(row => row.id !== item.id);
+      pendingDateConflicts = pendingDateConflicts.filter(row => row && row.item && row.item.id !== item.id);
+      localCache.delete(item.kurir + '::' + item.resi);
+      const card = document.getElementById(item.id);
+      if (card) hapusCardRiwayat(card);
+      simpanCadanganLokal();
+      updateQueueUI();
+      updateKurirCounterPill();
+      activeDateConflict = null;
+      document.getElementById('dateConflictModal').classList.remove('open');
+      tampilkanStatus('duplicate', message || 'Resi tidak dibuat ulang. Data lama tetap tidak berubah.');
+      setTimeout(tampilkanKonflikTanggalBerikutnya, 0);
+    }
+
+    function selesaikanPilihanTanggalLama() {
+      if (isCorrectingDate) return;
+      selesaikanKonflikTanggalTanpaPerubahan('Tanggal yang sudah tercatat dipertahankan. Tidak ada data yang diubah.');
+    }
+
+    async function koreksiKeTanggalPilihan() {
+      if (isCorrectingDate || !activeDateConflict) return;
+      const conflict = activeDateConflict;
+      const item = conflict.item;
+      const detail = conflict.detail || item.dateConflictDetails || {};
+      if (!detail.can_correct_date || String(detail.existing_status).toUpperCase() !== 'SAVED') {
+        tampilkanStatus('error', 'Tanggal belum dapat dikoreksi karena resi belum berstatus TERSIMPAN.');
+        return;
+      }
+
+      const correctionJobId = String(detail.existing_job_id || detail.job_id || '').trim();
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(correctionJobId)) {
+        tampilkanStatus('error', 'Identitas record resi tidak tersedia. Muat ulang Scanner dan pindai ulang resi sebelum koreksi.');
+        return;
+      }
+
+      const ownedItem = ownedScans.find(saved => saved && saved.request_id === detail.existing_request_id &&
+        String(saved.resi || '').toUpperCase() === String(item.resi || '').toUpperCase() &&
+        String(saved.kurir || '').toUpperCase() === String(item.kurir || '').toUpperCase());
+      const headers = {};
+      const payload = {
+        job_id: correctionJobId,
+        request_id: detail.existing_request_id,
+        expected_delivery_date: detail.existing_delivery_date,
+        new_delivery_date: detail.selected_delivery_date || item.tanggalKirim
+      };
+
+      if (ownedItem && /^[a-f0-9]{64}$/i.test(String(ownedItem.capability_token || ''))) {
+        payload.capability_token = String(ownedItem.capability_token).toLowerCase();
+      } else {
+        const adminToken = prompt('Token akses resi asli tidak tersedia pada perangkat ini. Masukkan Token Admin untuk mengoreksi tanggal:');
+        if (!adminToken) return;
+        headers['X-SPX-Admin-Token'] = adminToken.trim();
+      }
+
+      isCorrectingDate = true;
+      const correctButton = document.getElementById('btnDateUseSelected');
+      const keepButton = document.getElementById('btnDateKeepExisting');
+      correctButton.disabled = true;
+      keepButton.disabled = true;
+      correctButton.textContent = 'MENYIMPAN KOREKSI...';
+      try {
+        const result = await apiFetch('/api/scans/correct-date', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload)
+        });
+        if (!result.corrected || result.status !== 'success') throw new Error(result.message || 'Koreksi tanggal tidak berhasil.');
+
+        if (ownedItem) {
+          ownedItem.delivery_date = result.delivery_date;
+          simpanRiwayatPemilikLokal();
+        }
+        selesaikanKonflikTanggalTanpaPerubahan('Tanggal pengiriman berhasil dikoreksi.');
+        tampilkanStatus('success', result.message || 'Tanggal pengiriman berhasil dikoreksi di Cloudflare D1.');
+        await segarkanJumlahSheet();
+      } catch (error) {
+        suaraErrorKeras();
+        tampilkanStatus('error', 'Koreksi tanggal belum dilakukan: ' + (error.message || 'Kesalahan tidak diketahui'));
+      } finally {
+        isCorrectingDate = false;
+        if (activeDateConflict) {
+          correctButton.disabled = false;
+          keepButton.disabled = false;
+          correctButton.textContent = 'KOREKSI KE TANGGAL PILIHAN';
+        }
       }
     }
 
@@ -776,12 +1066,20 @@
         tampilkanStatus('error', 'Resi ' + item.resi + ': ' + item.localError + '. Antrean tetap tersimpan. Ketuk jumlah antrean untuk mencoba lagi.');
         return 'blocked';
       }
+      if (normalized === 'DATE_CONFLICT') {
+        daftarkanKonflikTanggal(item, detail);
+        if (badge) { badge.className = 'tag-status tag-dup'; badge.textContent = 'KONFIRMASI TANGGAL'; }
+        if (card) { card.classList.add('dup'); card.dataset.serverStatus = 'DATE_CONFLICT'; }
+        return 'blocked';
+      }
       item.localError = null;
+      item.dateConflictDetails = null;
       item.serverStatus = normalized;
       if (detail.job_id) item.jobId = detail.job_id;
       if (card) card.dataset.serverStatus = normalized;
 
       if (normalized === 'SAVED') {
+        simpanResiMilikPerangkat(item);
         if (badge) {
           badge.className = 'tag-status tag-ok';
           badge.textContent = detail.sheet_no ? 'TERSIMPAN #' + detail.sheet_no : 'TERSIMPAN';
@@ -835,7 +1133,7 @@
       try {
         // Submit only items that do not yet have a confirmed server job, or whose
         // last known server state is PENDING (Queue send previously failed).
-        const toSubmit = batch.filter(item => !item.jobId || item.serverStatus === 'PENDING');
+        const toSubmit = batch.filter(item => item.serverStatus !== 'DATE_CONFLICT' && (!item.jobId || item.serverStatus === 'PENDING'));
         if (toSubmit.length) {
           const enqueueResult = await apiFetch('/api/scans/batch', {
             method: 'POST',
@@ -854,8 +1152,9 @@
             const item = toSubmit.find(row => row.request_id === result.request_id || row.id === result.request_id) || toSubmit[index];
             if (!item || !result) return;
             item.retryCount = 0;
-            if (result.job_id) item.jobId = result.job_id;
             const state = String(result.status || 'PENDING').toUpperCase();
+            // Konflik tanggal merujuk ke pekerjaan lama, bukan pekerjaan scan baru.
+            if (result.job_id && state !== 'DATE_CONFLICT' && state !== 'DUPLICATE') item.jobId = result.job_id;
             const outcome = tampilkanStatusPekerjaan(item, state, result);
             if (outcome === 'done') completedIds.add(item.id);
           });
@@ -864,7 +1163,8 @@
         }
 
         // Poll the D1 job status for messages already accepted by Queue.
-        const toPoll = batch.filter(item => item.jobId && item.serverStatus !== 'PENDING' && !completedIds.has(item.id));
+        const toPoll = batch.filter(item => item.jobId && item.serverStatus !== 'PENDING' &&
+          item.serverStatus !== 'DATE_CONFLICT' && !item.localError && !completedIds.has(item.id));
         if (toPoll.length) {
           const statusResult = await apiFetch('/api/scans/status', {
             method: 'POST',
@@ -943,6 +1243,7 @@
         clearTimeout(timeoutId);
         isSyncing = false;
         updateQueueUI();
+        if (pendingDateConflicts.length && !activeDateConflict) setTimeout(tampilkanKonflikTanggalBerikutnya, 0);
       }
     }
 
@@ -997,10 +1298,10 @@
       const resi = card.dataset.resi;
       const courier = card.dataset.kurir;
       const queueIndex = uploadQueue.findIndex(item => item.id === itemId);
+
+      // Pending/queued items keep using the existing cancellation capability.
       if (queueIndex !== -1) {
         const item = uploadQueue[queueIndex];
-        // Always ask the server to cancel by request_id, even when the browser
-        // did not receive the enqueue response. This closes the timeout race.
         tampilkanStatus('duplicate', '⏳ Meminta pembatalan antrean server...');
         try {
           const cancelResult = await apiFetch('/api/scans/cancel', {
@@ -1015,16 +1316,13 @@
             return;
           }
         } catch (error) {
-          // Remove only when Worker explicitly confirms the job does not exist.
           if (error.code !== 'JOB_NOT_FOUND') {
             tampilkanStatus('error', 'Antrean belum dibatalkan: ' + error.message);
             return;
           }
         }
         const currentQueueIndex = uploadQueue.findIndex(row => row.id === itemId);
-        if (currentQueueIndex !== -1) {
-          uploadQueue.splice(currentQueueIndex, 1);
-        }
+        if (currentQueueIndex !== -1) uploadQueue.splice(currentQueueIndex, 1);
         localCache.delete(item.kurir + '::' + item.resi);
         simpanCadanganLokal();
         updateQueueUI();
@@ -1033,7 +1331,9 @@
         tampilkanStatus('duplicate', '🗑️ Antrean dibatalkan. Resi dapat dipindai ulang.');
         return;
       }
+
       if (card.dataset.serverStatus === 'FAILED' || card.dataset.serverStatus === 'DELETED') {
+        hapusResiMilikPerangkat(itemId);
         localCache.delete(courier + '::' + resi);
         hapusCardRiwayat(card);
         tampilkanStatus('success', 'Log lokal dihapus; tidak ada data tersimpan yang dihapus.');
@@ -1043,10 +1343,43 @@
         tampilkanStatus('error', 'Data resi atau kurir tidak ditemukan.');
         return;
       }
-      if (!confirm('Hapus resi ' + resi + ' dari Cloudflare D1? Tindakan ini memerlukan token admin.')) return;
-      const adminToken = prompt('Masukkan token admin untuk menghapus resi:');
+
+      const ownedItem = ownedScans.find(saved => saved && saved.id === itemId);
+      if (ownedItem) {
+        if (!confirm('Hapus resi ' + resi + ' dari Cloudflare D1?\n\nPenghapusan hanya berlaku untuk resi yang dipindai dari perangkat ini.')) return;
+        tampilkanStatus('duplicate', '⏳ Memverifikasi hak hapus resi dari perangkat ini...');
+        try {
+          const result = await apiFetch('/api/scans/delete', {
+            method: 'POST',
+            body: JSON.stringify({
+              request_id: ownedItem.request_id,
+              capability_token: ownedItem.capability_token
+            })
+          });
+          if (result.status !== 'success') throw new Error(result.message || 'Penghapusan gagal.');
+          hapusResiMilikPerangkat(itemId);
+          localCache.delete(courier + '::' + resi);
+          hapusCardRiwayat(card);
+          try { await segarkanJumlahSheet(); }
+          catch (refreshError) { console.warn('SPX_COUNT_REFRESH_AFTER_DELETE', refreshError); }
+          suaraSuksesKeras();
+          if (navigator.vibrate) navigator.vibrate(90);
+          updateKurirCounterPill();
+          tampilkanStatus('success', '🗑️ ' + result.message);
+        } catch (error) {
+          suaraErrorKeras();
+          if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+          tampilkanStatus('error', '❌ Resi tidak dihapus: ' + error.message);
+        }
+        return;
+      }
+
+      // Legacy SAVED rows may not have a token retained on this browser. Keep
+      // their existing admin path; never mint a new token for an old row.
+      if (!confirm('Token perangkat untuk resi ini tidak tersedia. Ini mungkin resi lama. Lanjutkan penghapusan dengan Token Admin?')) return;
+      const adminToken = prompt('Masukkan token admin untuk menghapus resi lama:');
       if (!adminToken) return;
-      tampilkanStatus('duplicate', '⏳ Menghapus resi dari Cloudflare D1...');
+      tampilkanStatus('duplicate', '⏳ Menghapus resi lama dari Cloudflare D1...');
       try {
         const result = await apiFetch('/api/scans/delete', {
           method: 'POST',
@@ -1055,8 +1388,10 @@
         });
         if (result.status !== 'success') throw new Error(result.message || 'Penghapusan gagal.');
         if (result.updatedCounts) Object.assign(sheetCounts, result.updatedCounts);
+        hapusResiMilikPerangkat(itemId);
         hapusCardRiwayat(card);
-        await segarkanJumlahSheet();
+        try { await segarkanJumlahSheet(); }
+        catch (refreshError) { console.warn('SPX_COUNT_REFRESH_AFTER_ADMIN_DELETE', refreshError); }
         suaraSuksesKeras();
         if (navigator.vibrate) navigator.vibrate(90);
         updateKurirCounterPill();
